@@ -37,3 +37,20 @@ infraestructura de gbos-x86 (kernel con ISA-emu, stage0, instalador).
 - `debugfs rdump` no funciona contra `/mnt/g` (drvfs: chown EPERM); extraer a `~/gtvtree` (ext4).
 - `shasum` no existe en Ubuntu; usar helper sha256sum/shasum (ya aplicado).
 - Los scripts creados con el editor llevan CRLF; pasarlos a LF antes de `sh -n`.
+- Los procesos `wsl bash -c '... &'` mueren al cerrar la sesión WSL: lanzarlos con
+  `Start-Process wsl.exe -ArgumentList ...` desde Windows, o ejecutar un script (build/run_all.sh).
+- `screendump` del monitor QEMU + `tesseract` = la forma de leer la pantalla del guest sin VNC
+  (el modelo no puede ver imágenes; OCR del framebuffer sí).
+- El kernel gbos no tiene driver serie 8250: `console=ttyS0` no imprime nada en QEMU.
+- QEMU: usar `-cpu host` (qemu64 no tiene AVX → el gate AVX de hook.sh para el boot).
+- La etiqueta de volumen FAT que leen blkid/findfs es la **entrada de directorio**, no el BPB:
+  parchear el BPB a 0x47 no basta; hay que regenerar con `mkfs.fat -n GBOS` (o mlabel).
+- El kernel precompilado lleva el stage0 de gbos (LABEL=GBOS, /gbos/gbos/gbos.cfg): las
+  etiquetas/directorios del stick deben ser GBOS/GBOSSYS hasta recompilar el kernel.
+
+## 2026-10-28 (tarde) — QEMU bring-up
+
+- Imagen `dist/gtvx86-20261028.img` (6,7 GB) construida (build.sh + make_gtv_image.sh + docker).
+- QEMU/OVMF/KVM en WSL (root): el kernel arranca, stage0 corre, pero findfs no encontraba el
+  volumen: la etiqueta del directorio seguía siendo GTV (mkfs.fat -n GTV) aunque el BPB dijera
+  GBOS. `make_gtv_image.sh` corregido a `-n GBOS`; rebuild en curso para la prueba definitiva.

@@ -167,7 +167,7 @@ else
   EFI_MB=256; GTV_MB=6144
   rm -f p1.fat p2.fat
   truncate -s ${EFI_MB}M p1.fat;  mkfs.fat -F 32 -n EFI  p1.fat >/dev/null; mcopy -s -i p1.fat $S/efi/EFI ::/
-  truncate -s ${GTV_MB}M p2.fat; mkfs.fat -F 32 -n GTV p2.fat >/dev/null; mcopy -s -i p2.fat $S/gbos/* ::/
+  truncate -s ${GTV_MB}M p2.fat; mkfs.fat -F 32 -n GBOS p2.fat >/dev/null; mcopy -s -i p2.fat $S/gbos/* ::/
   rm -f '"$NAME"'.img; truncate -s $(( (EFI_MB + GTV_MB + 2) * 1048576 )) '"$NAME"'.img
   printf "label: gpt\nstart=2048, size=$((EFI_MB*2048)), type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name=\"gtvx86 EFI\"\nsize=$((GTV_MB*2048)), type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7, name=\"gtvx86\"\n" | sfdisk -q '"$NAME"'.img
   dd if=p1.fat of='"$NAME"'.img bs=1M seek=1 conv=notrunc,sparse status=none
