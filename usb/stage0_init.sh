@@ -7,7 +7,7 @@ mount -t proc proc /proc; mount -t sysfs sysfs /sys; mount -t tmpfs -o mode=0755
 mknod -m 600 /dev/console c 5 1; mknod -m 600 /dev/kmsg c 1 11; mknod -m 666 /dev/null c 1 3
 mknod -m 620 /dev/tty0 c 4 0; mknod -m 620 /dev/tty1 c 4 1
 exec </dev/console >/dev/console 2>&1
-log() { echo "GTV-stage0: $*" > /dev/kmsg; }
+log() { echo "gtv-stage0: $*" > /dev/kmsg; }
 shell() {
   log "DROPPING TO SHELL ($1). type 'exit' to continue boot."
   setsid cttyhack sh </dev/tty1 >/dev/tty1 2>&1
@@ -25,9 +25,9 @@ mknod -m 600 /dev/mapper/control c 10 236; mknod -m 600 /dev/device-mapper c 10 
 # looking for the volume. Silent if there is no such controller; coldplug (hwdetect) would otherwise only load it after boot.
 modprobe -q sdhci-pci 2>/dev/null && log "sdhci-pci loaded (eMMC/SD controller)"
 
-# Find the GTV volume: the USB stick (label GTV) or an NVMe/eMMC install (label GTVSYS, made by
-# GTV/install.sh). The stick wins when present, unless the NVMe install exists and the stick's
-# GTV.cfg doesn't ask for it (MODE=install or BOOT_FROM=stick). NVMe shows up long before USB,
+# Find the gtv volume: the USB stick (label GTV) or an NVMe/eMMC install (label GTVSYS, made by
+# gtv/install.sh). The stick wins when present, unless the NVMe install exists and the stick's
+# gtv.cfg doesn't ask for it (MODE=install or BOOT_FROM=stick). NVMe shows up long before USB,
 # so give the stick a few seconds after GTVSYS appears.
 log "waiting for LABEL=GTV (USB) or LABEL=GTVSYS (NVMe) ..."
 STICK=; SYS=; n=0
@@ -40,19 +40,19 @@ for i in $(seq 1 60); do
   sleep 1
 done
 [ -n "$STICK$SYS" ] || fail "no GTV (USB) or GTVSYS (NVMe) volume after 60s (block devices: $(ls /sys/class/block | tr '\n' ' '))"
-mkdir -p /GTV
+mkdir -p /gtv
 DEV=$STICK; FROM=stick; SELMODE=
-# gtvx86 boot menu, shown when booting from the stick. The stick's GTV.cfg can skip it:
+# gtvx86 boot menu, shown when booting from the stick. The stick's gtv.cfg can skip it:
 #   MODE=install -> installer/updater, MODE=live (or BOOT_FROM=stick) -> live from the stick,
 #   MODE=boot -> the NVMe install if there is one, else live. Unset/MODE=ask -> menu.
 boot_menu() {
   def=1; [ -n "$SYS" ] && def=3
   chvt 1 2>/dev/null; clear > /dev/tty1 2>/dev/null
   {
-    echo; echo "   gtvx86"; echo "   ------"; echo
-    echo "   1) Run gtvx86 live from this USB (nothing is saved)"
-    echo "   2) Install or update gtvx86 on this laptop's internal SSD"
-    [ -n "$SYS" ] && echo "   3) Boot the installed gtvx86"
+    echo; echo "   GoogleTVx86"; echo "   -----------"; echo
+    echo "   1) Run GoogleTVx86 live from this USB (nothing is saved)"
+    echo "   2) Install or update GoogleTVx86 on this machine's internal disk"
+    [ -n "$SYS" ] && echo "   3) Boot the installed GoogleTVx86"
     echo; printf "   Choose 1-%s [default %s in 10 s]: " "$([ -n "$SYS" ] && echo 3 || echo 2)" $def
   } > /dev/tty1
   c=; read -t 10 -n 1 c < /dev/tty1; echo > /dev/tty1
@@ -62,10 +62,10 @@ boot_menu() {
 }
 if [ -n "$STICK" ]; then
   CFGMODE=
-  mount -t vfat -o ro $STICK /GTV 2>/dev/null && {
-    CFGMODE=$(sed -n 's/^MODE=//p' /GTV/GTV/GTV.cfg 2>/dev/null | tail -1)
-    grep -q '^BOOT_FROM=stick' /GTV/GTV/GTV.cfg 2>/dev/null && CFGMODE=live
-    umount /GTV
+  mount -t vfat -o ro $STICK /gtv 2>/dev/null && {
+    CFGMODE=$(sed -n 's/^MODE=//p' /gtv/gtv/gtv.cfg 2>/dev/null | tail -1)
+    grep -q '^BOOT_FROM=stick' /gtv/gtv/gtv.cfg 2>/dev/null && CFGMODE=live
+    umount /gtv
   }
   case "$CFGMODE" in
     install) CHOICE=2;;
@@ -81,24 +81,24 @@ if [ -n "$STICK" ]; then
 elif [ -n "$SYS" ]; then
   DEV=$SYS; FROM=nvme
 fi
-log "found GTV volume on $FROM at $DEV (stick=${STICK:-none} nvme=${SYS:-none})"
-mount -t vfat -o rw,flush,umask=000 $DEV /GTV || fail "mount $DEV failed"
-G=/GTV/GTV
-cp /bin/busybox /GTV/busybox 2>/dev/null
+log "found gtv volume on $FROM at $DEV (stick=${STICK:-none} nvme=${SYS:-none})"
+mount -t vfat -o rw,flush,umask=000 $DEV /gtv || fail "mount $DEV failed"
+G=/gtv/gtv
+cp /bin/busybox /gtv/busybox 2>/dev/null
 
 # Boot-numbered log directory on the stick
 N=1; while [ -e $G/logs/boot-$N ]; do N=$((N+1)); done
 L=$G/logs/boot-$N; mkdir -p $L
-log "logging to USB: GTV/logs/boot-$N/kmsg.log"
+log "logging to USB: gtv/logs/boot-$N/kmsg.log"
 # Logger keeps running after switch_root: open kmsg fd now, use busybox from the stick.
 # Loops end (instead of spinning) if the stick becomes unreachable, e.g. SELinux denial.
-( exec 3</dev/kmsg; while /GTV/busybox cat <&3 >> $L/kmsg.log || /GTV/busybox sleep 1; do :; done ) &
-( while /GTV/busybox sleep 5; do /GTV/busybox sync; done ) &
+( exec 3</dev/kmsg; while /gtv/busybox cat <&3 >> $L/kmsg.log || /gtv/busybox sleep 1; do :; done ) &
+( while /gtv/busybox sleep 5; do /gtv/busybox sync; done ) &
 
 # Config file on the stick (edit from any computer)
 SHELL_AT=none; LOAD_I915=1; LOAD_WIFI=0; EXTRA_SLEEP=0; MODE=boot
-[ -f $G/GTV.cfg ] && . $G/GTV.cfg && log "loaded GTV.cfg: MODE=$MODE SHELL_AT=$SHELL_AT LOAD_I915=$LOAD_I915 LOAD_WIFI=$LOAD_WIFI"
-# The boot menu's choice wins over GTV.cfg's MODE (ask/live are menu-level settings).
+[ -f $G/gtv.cfg ] && . $G/gtv.cfg && log "loaded gtv.cfg: MODE=$MODE SHELL_AT=$SHELL_AT LOAD_I915=$LOAD_I915 LOAD_WIFI=$LOAD_WIFI"
+# The boot menu's choice wins over gtv.cfg's MODE (ask/live are menu-level settings).
 [ -n "$SELMODE" ] && MODE=$SELMODE
 case "$MODE" in install) ;; *) MODE=boot;; esac
 [ $FROM = nvme ] && MODE=boot
@@ -121,7 +121,7 @@ log "hardware inventory written (hw.txt)"
 [ "$SHELL_AT" = early ] && shell "SHELL_AT=early"
 
 if [ "$LOAD_I915" = 1 ]; then
-  log "modprobe i915 (UHD 620). If the screen freezes here, set LOAD_I915=0 in GTV.cfg"
+  log "modprobe i915 (UHD 620). If the screen freezes here, set LOAD_I915=0 in gtv.cfg"
   modprobe i915 && log "i915 loaded" || log "i915 load FAILED rc=$?"
   sleep 2; mdev -s
 fi
@@ -129,15 +129,15 @@ if [ "$LOAD_WIFI" = 1 ]; then
   log "modprobe iwlmvm"; modprobe iwlmvm && log "iwlmvm loaded" || log "iwlmvm load FAILED"
 fi
 
-# Install to NVMe instead of booting (GTV.cfg MODE=install on the stick). install.sh never returns.
+# Install to NVMe instead of booting (gtv.cfg MODE=install on the stick). install.sh never returns.
 if [ "$MODE" = install ]; then
-  [ -f $G/install.sh ] || fail "MODE=install but GTV/install.sh is missing"
-  log "MODE=install: running GTV/install.sh"; . $G/install.sh
+  [ -f $G/install.sh ] || fail "MODE=install but gtv/install.sh is missing"
+  log "MODE=install: running gtv/install.sh"; . $G/install.sh
   fail "install.sh returned"
 fi
 
-# Android partitions. Preferred: GTV/super.img (liblp dynamic partitions, layout in
-# super.layout: "name start_sector num_sectors"). Fallback: separate GTV/<name>.img files.
+# Android partitions. Preferred: gtv/super.img (liblp dynamic partitions, layout in
+# super.layout: "name start_sector num_sectors"). Fallback: separate gtv/<name>.img files.
 mkdir -p /new /dev/block/by-name
 dmctl() { LD_LIBRARY_PATH=/system/lib64/bootstrap:/system/lib64 chroot /new /system/bin/bootstrap/linker64 /system/bin/dmctl "$@"; }
 target() { case $1 in system_a) echo /new;; *) echo /new/${1%_a};; esac; }
@@ -148,7 +148,7 @@ if [ -f $G/super.img ] && [ -f $G/super.layout ]; then
   i=0
   while read n start len; do  # system_a is first, so / is mounted before the others
     t=$(target $n); mkdir -p $t 2>/dev/null
-    losetup -r -o $((start * 512)) /dev/loop$i $G/super.img && mount -t erofs -o ro /dev/loop$i $t \
+    losetup -r -o $((start * 512)) /dev/loop$i $G/super.img && mount -t auto -o ro /dev/loop$i $t \
       && log "mounted $n (super @ sector $start) -> $t" || { log "mount $n FAILED"; [ $n = system_a ] && fail "system mount failed"; }
     i=$((i+1))
   done < $G/super.layout
@@ -162,7 +162,7 @@ else
   i=0
   for n in system_a vendor_a product_a system_ext_a system_dlkm_a vendor_dlkm_a; do
     t=$(target $n); mkdir -p $t 2>/dev/null
-    losetup -r /dev/loop$i $G/$n.img && mount -t erofs -o ro /dev/loop$i $t \
+    losetup -r /dev/loop$i $G/$n.img && mount -t auto -o ro /dev/loop$i $t \
       && log "mounted $n -> $t" || { log "mount $n FAILED"; [ $n = system_a ] && fail "system mount failed"; }
     i=$((i+1))
   done
@@ -178,7 +178,7 @@ fi
 umount /new/sys; umount /new/proc; umount /new/dev
 mdev -s
 
-[ -f $G/hook.sh ] && { log "running GTV/hook.sh"; . $G/hook.sh; }
+[ -f $G/hook.sh ] && { log "running gtv/hook.sh"; . $G/hook.sh; }
 
 [ "$SHELL_AT" = pre_android ] && shell "SHELL_AT=pre_android (Android root at /new)"
 
@@ -195,7 +195,7 @@ if [ -n "$DATA" ] && [ -n "$META" ]; then
     || { log "metadata ext4 mount FAILED, using tmpfs"; mount -t tmpfs tmpfs /new/metadata; }
   if mount -t ext4 -o noatime,nosuid,nodev $DATA /new/data; then
     log "data: ext4 $DATA ($(df -h /new/data | awk 'NR==2{print $4}') free)"
-    [ -e /new/data/.GTV_init ] || { chown 1000:1000 /new/data; chmod 0771 /new/data; : > /new/data/.GTV_init; }
+    [ -e /new/data/.gtv_init ] || { chown 1000:1000 /new/data; chmod 0771 /new/data; : > /new/data/.gtv_init; }
   else
     log "data ext4 mount FAILED, using tmpfs"; mount -t tmpfs -o mode=0771 tmpfs /new/data
   fi
@@ -212,5 +212,5 @@ sleep $EXTRA_SLEEP
 mount --move /dev /new/dev; mount --move /proc /new/proc; mount --move /sys /new/sys
 mount -t selinuxfs selinuxfs /new/sys/fs/selinux
 for d in mnt debug_ramdisk second_stage_resources; do mount -t tmpfs -o mode=0755 tmpfs /new/$d; done
-echo "GTV-stage0: switching root -> /system/bin/init selinux_setup" > /new/dev/kmsg
+echo "gtv-stage0: switching root -> /system/bin/init selinux_setup" > /new/dev/kmsg
 exec switch_root /new /system/bin/init selinux_setup

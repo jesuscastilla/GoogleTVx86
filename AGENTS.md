@@ -47,7 +47,4 @@ Lee `README.md` (qué/cómo) y `HANDOFF.md` (registro cronológico de errores y 
 - Imágenes: `tools/make_gtv_image.sh` (estándar/looper) → `dist/`.
 - Chequeos de sintaxis: `sh -n usb/hook.sh usb/install.sh usb/stage0_init.sh usb/apex_patch.sh`.
 
-## Commits
 
-Termina los mensajes con `Co-Authored-By: <modelo> <noreply@...>`. Añade una línea con fecha a
-`HANDOFF.md` por cada cosa aprendida en hardware o QEMU.

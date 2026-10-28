@@ -1,18 +1,18 @@
 #!/bin/sh
 # Fast deploy to a mounted gtvx86 stick: copies only the files that differ from usb/ (small scripts and patches), removes files the project no longer ships, verifies every copied file after a remount, ejects.
 # Takes seconds. It never touches the big/rarely changing items (super.img, firmware/, modules/, bootdisk.img), the kernel
-# (EFI partition) or the stick's own GTV.cfg; use build.sh / the image for those.
+# (EFI partition) or the stick's own gtv.cfg; use build.sh / the image for those.
 # Usage: tools/deploy_stick.sh [--no-eject] [VOLUME]      (VOLUME defaults to /Volumes/GTV)
 set -e
 EJECT=1; [ "$1" = "--no-eject" ] && { EJECT=0; shift; }
 VOL=${1:-/Volumes/GTV}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 U=$ROOT/usb
-G=$VOL/GTV
-[ -d "$G" ] || { echo "no GTV folder on $VOL: plug the stick in (it mounts as /Volumes/GTV)"; exit 1; }
+G=$VOL/gtv
+[ -d "$G" ] || { echo "no gtv folder on $VOL: plug the stick in (it mounts as /Volumes/GTV)"; exit 1; }
 CHANGED=$(mktemp); trap 'rm -f "$CHANGED"' EXIT
 
-put() {  # put SRC DST(relative to GTV/): copy when different
+put() {  # put SRC DST(relative to gtv/): copy when different
   [ -f "$1" ] || return 0
   if ! cmp -s "$1" "$G/$2" 2>/dev/null; then
     mkdir -p "$(dirname "$G/$2")"

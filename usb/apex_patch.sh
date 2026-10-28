@@ -3,21 +3,21 @@
 # over every APEX copy that is byte-identical to the Conscrypt one. Mounts go into init's (default) namespace.
 # The "apex" lines of patched/MANIFEST (tools/port_build.py) give the path inside an APEX, the sha256 of the original
 # and the patched file; a copy with any other hash is left alone and logged, so a new Google build shows up here.
-M=/postinstall/GTV/patched/MANIFEST
-[ -f $M ] || { log -t GTV "apex_patch: $M missing"; exit 0; }
+M=/postinstall/gtv/patched/MANIFEST
+[ -f $M ] || { log -t gtv "apex_patch: $M missing"; exit 0; }
 while read -r kind rel want file rest; do
   [ "$kind" = apex ] || continue
-  P=/postinstall/GTV/$file
-  [ -f $P ] || { log -t GTV "apex_patch: $P missing"; continue; }
+  P=/postinstall/gtv/$file
+  [ -f $P ] || { log -t gtv "apex_patch: $P missing"; continue; }
   for d in /apex/*; do
     case $d in *@*) continue;; esac
     f=$d/$rel
     [ -f $f ] || continue
     have=$(sha256sum $f | cut -d' ' -f1)
     if [ "$have" = "$want" ]; then
-      mount -o bind $P $f && log -t GTV "apex_patch: patched $f" || log -t GTV "apex_patch: bind FAILED $f"
+      mount -o bind $P $f && log -t gtv "apex_patch: patched $f" || log -t gtv "apex_patch: bind FAILED $f"
     else
-      log -t GTV "apex_patch: $f left alone (sha256 $have, patch is for $want)"
+      log -t gtv "apex_patch: $f left alone (sha256 $have, patch is for $want)"
     fi
   done
 done < $M
