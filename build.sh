@@ -79,6 +79,13 @@ if ! have_parts; then
   python3 tools/fetch_googletv.py
 else say "1/4 Google TV system image: already extracted"; fi
 
+# The TV partitions are ext4; the stage0 in the prebuilt kernel mounts erofs, so convert
+# (owners/perms/SELinux xattrs preserved). Needs root in WSL for the loop mounts.
+if [ ! -f googletv/erofs/system_a.img ] || [ googletv/parts/system_a.img -nt googletv/erofs/system_a.img ]; then
+  say "1b/4 erofs conversion"
+  sh tools/convert_erofs.sh || die "conversion failed (run the build as root in WSL: wsl -d Ubuntu -u root)"
+else say "1b/4 erofs conversion: already converted"; fi
+
 if [ ! -x kernel/out/busybox ]; then say "2/4 busybox"; sh tools/fetch_busybox.sh; else say "2/4 busybox: present"; fi
 
 if ! have_mods; then

@@ -43,7 +43,9 @@ case "$BUILD_TYPE" in
 esac
 
 U=$ROOT/usb
-P=$ROOT/googletv/parts
+# The partitions are converted to erofs (tools/convert_erofs.sh): the stage0 embedded in the
+# prebuilt kernel mounts them with -t erofs, and the vendor fstab lists erofs first.
+P=$ROOT/googletv/erofs
 if [ "$BUILD_TYPE" = "looper" ]; then
   NAME="gtvx86-looper-$(date +%Y%m%d)"
 else
@@ -119,11 +121,11 @@ if [ "$BUILD_TYPE" = "looper" ]; then
 
   # Build FAT32 partitions
   truncate -s ${EFI_MB}M p1.fat
-  mkfs.fat -F 32 -n GBOS_EFI p1.fat >/dev/null
+  mkfs.fat -F 32 -n GBOS_EFI p1.fat >/dev/null; fatlabel p1.fat GBOS_EFI
   mcopy -s -i p1.fat $S/efi/EFI ::/
 
   truncate -s ${SYS_MB}M p2.fat
-  mkfs.fat -F 32 -n GBOSSYS p2.fat >/dev/null
+  mkfs.fat -F 32 -n GBOSSYS p2.fat >/dev/null; fatlabel p2.fat GBOSSYS
   mcopy -s -i p2.fat $S/gbos/* ::/
 
   # Build ext4 partitions (-E nodiscard keeps sparse allocation)
@@ -167,7 +169,7 @@ else
   EFI_MB=256; GTV_MB=6144
   rm -f p1.fat p2.fat
   truncate -s ${EFI_MB}M p1.fat;  mkfs.fat -F 32 -n EFI  p1.fat >/dev/null; mcopy -s -i p1.fat $S/efi/EFI ::/
-  truncate -s ${GTV_MB}M p2.fat; mkfs.fat -F 32 -n GBOS p2.fat >/dev/null; mcopy -s -i p2.fat $S/gbos/* ::/
+  truncate -s ${GTV_MB}M p2.fat; mkfs.fat -F 32 -n GBOS p2.fat >/dev/null; fatlabel p2.fat GBOS; mcopy -s -i p2.fat $S/gbos/* ::/
   rm -f '"$NAME"'.img; truncate -s $(( (EFI_MB + GTV_MB + 2) * 1048576 )) '"$NAME"'.img
   printf "label: gpt\nstart=2048, size=$((EFI_MB*2048)), type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name=\"gtvx86 EFI\"\nsize=$((GTV_MB*2048)), type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7, name=\"gtvx86\"\n" | sfdisk -q '"$NAME"'.img
   dd if=p1.fat of='"$NAME"'.img bs=1M seek=1 conv=notrunc,sparse status=none

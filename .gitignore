@@ -1,6 +1,7 @@
 # Google's images and extracted trees: never commit.
 /googletv/image/
 /googletv/parts/
+/googletv/erofs/
 /googletv/tree/
 /googletv/scan/
 /googletv/recovery.zip*
