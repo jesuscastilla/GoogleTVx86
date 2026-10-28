@@ -25,24 +25,24 @@ mknod -m 600 /dev/mapper/control c 10 236; mknod -m 600 /dev/device-mapper c 10 
 # looking for the volume. Silent if there is no such controller; coldplug (hwdetect) would otherwise only load it after boot.
 modprobe -q sdhci-pci 2>/dev/null && log "sdhci-pci loaded (eMMC/SD controller)"
 
-# Find the gtv volume: the USB stick (label GTV) or an NVMe/eMMC install (label GTVSYS, made by
-# gtv/install.sh). The stick wins when present, unless the NVMe install exists and the stick's
-# gtv.cfg doesn't ask for it (MODE=install or BOOT_FROM=stick). NVMe shows up long before USB,
-# so give the stick a few seconds after GTVSYS appears.
-log "waiting for LABEL=GTV (USB) or LABEL=GTVSYS (NVMe) ..."
+# Find the gtv volume: the USB stick (label GTV) or an NVMe/eMMC install (label GBOSSYS, made by
+# gbos/install.sh). The stick wins when present, unless the NVMe install exists and the stick's
+# gbos.cfg doesn't ask for it (MODE=install or BOOT_FROM=stick). NVMe shows up long before USB,
+# so give the stick a few seconds after GBOSSYS appears.
+log "waiting for LABEL=GBOS (USB) or LABEL=GBOSSYS (NVMe) ..."
 STICK=; SYS=; n=0
 for i in $(seq 1 60); do
   mdev -s
-  STICK=$(findfs LABEL=GTV 2>/dev/null)
-  SYS=$(findfs LABEL=GTVSYS 2>/dev/null)
+  STICK=$(findfs LABEL=GBOS 2>/dev/null)
+  SYS=$(findfs LABEL=GBOSSYS 2>/dev/null)
   [ -n "$STICK" ] && break
   [ -n "$SYS" ] && { n=$((n+1)); [ $n -ge 6 ] && break; }
   sleep 1
 done
-[ -n "$STICK$SYS" ] || fail "no GTV (USB) or GTVSYS (NVMe) volume after 60s (block devices: $(ls /sys/class/block | tr '\n' ' '))"
-mkdir -p /gtv
+[ -n "$STICK$SYS" ] || fail "no GTV (USB) or GBOSSYS (NVMe) volume after 60s (block devices: $(ls /sys/class/block | tr '\n' ' '))"
+mkdir -p /gbos
 DEV=$STICK; FROM=stick; SELMODE=
-# gtvx86 boot menu, shown when booting from the stick. The stick's gtv.cfg can skip it:
+# gtvx86 boot menu, shown when booting from the stick. The stick's gbos.cfg can skip it:
 #   MODE=install -> installer/updater, MODE=live (or BOOT_FROM=stick) -> live from the stick,
 #   MODE=boot -> the NVMe install if there is one, else live. Unset/MODE=ask -> menu.
 boot_menu() {
@@ -62,10 +62,10 @@ boot_menu() {
 }
 if [ -n "$STICK" ]; then
   CFGMODE=
-  mount -t vfat -o ro $STICK /gtv 2>/dev/null && {
-    CFGMODE=$(sed -n 's/^MODE=//p' /gtv/gtv/gtv.cfg 2>/dev/null | tail -1)
-    grep -q '^BOOT_FROM=stick' /gtv/gtv/gtv.cfg 2>/dev/null && CFGMODE=live
-    umount /gtv
+  mount -t vfat -o ro $STICK /gbos 2>/dev/null && {
+    CFGMODE=$(sed -n 's/^MODE=//p' /gbos/gbos/gbos.cfg 2>/dev/null | tail -1)
+    grep -q '^BOOT_FROM=stick' /gbos/gbos/gbos.cfg 2>/dev/null && CFGMODE=live
+    umount /gbos
   }
   case "$CFGMODE" in
     install) CHOICE=2;;
@@ -82,23 +82,23 @@ elif [ -n "$SYS" ]; then
   DEV=$SYS; FROM=nvme
 fi
 log "found gtv volume on $FROM at $DEV (stick=${STICK:-none} nvme=${SYS:-none})"
-mount -t vfat -o rw,flush,umask=000 $DEV /gtv || fail "mount $DEV failed"
-G=/gtv/gtv
-cp /bin/busybox /gtv/busybox 2>/dev/null
+mount -t vfat -o rw,flush,umask=000 $DEV /gbos || fail "mount $DEV failed"
+G=/gbos/gbos
+cp /bin/busybox /gbos/busybox 2>/dev/null
 
 # Boot-numbered log directory on the stick
 N=1; while [ -e $G/logs/boot-$N ]; do N=$((N+1)); done
 L=$G/logs/boot-$N; mkdir -p $L
-log "logging to USB: gtv/logs/boot-$N/kmsg.log"
+log "logging to USB: gbos/logs/boot-$N/kmsg.log"
 # Logger keeps running after switch_root: open kmsg fd now, use busybox from the stick.
 # Loops end (instead of spinning) if the stick becomes unreachable, e.g. SELinux denial.
-( exec 3</dev/kmsg; while /gtv/busybox cat <&3 >> $L/kmsg.log || /gtv/busybox sleep 1; do :; done ) &
-( while /gtv/busybox sleep 5; do /gtv/busybox sync; done ) &
+( exec 3</dev/kmsg; while /gbos/busybox cat <&3 >> $L/kmsg.log || /gbos/busybox sleep 1; do :; done ) &
+( while /gbos/busybox sleep 5; do /gbos/busybox sync; done ) &
 
 # Config file on the stick (edit from any computer)
 SHELL_AT=none; LOAD_I915=1; LOAD_WIFI=0; EXTRA_SLEEP=0; MODE=boot
-[ -f $G/gtv.cfg ] && . $G/gtv.cfg && log "loaded gtv.cfg: MODE=$MODE SHELL_AT=$SHELL_AT LOAD_I915=$LOAD_I915 LOAD_WIFI=$LOAD_WIFI"
-# The boot menu's choice wins over gtv.cfg's MODE (ask/live are menu-level settings).
+[ -f $G/gbos.cfg ] && . $G/gbos.cfg && log "loaded gbos.cfg: MODE=$MODE SHELL_AT=$SHELL_AT LOAD_I915=$LOAD_I915 LOAD_WIFI=$LOAD_WIFI"
+# The boot menu's choice wins over gbos.cfg's MODE (ask/live are menu-level settings).
 [ -n "$SELMODE" ] && MODE=$SELMODE
 case "$MODE" in install) ;; *) MODE=boot;; esac
 [ $FROM = nvme ] && MODE=boot
@@ -121,7 +121,7 @@ log "hardware inventory written (hw.txt)"
 [ "$SHELL_AT" = early ] && shell "SHELL_AT=early"
 
 if [ "$LOAD_I915" = 1 ]; then
-  log "modprobe i915 (UHD 620). If the screen freezes here, set LOAD_I915=0 in gtv.cfg"
+  log "modprobe i915 (UHD 620). If the screen freezes here, set LOAD_I915=0 in gbos.cfg"
   modprobe i915 && log "i915 loaded" || log "i915 load FAILED rc=$?"
   sleep 2; mdev -s
 fi
@@ -129,15 +129,15 @@ if [ "$LOAD_WIFI" = 1 ]; then
   log "modprobe iwlmvm"; modprobe iwlmvm && log "iwlmvm loaded" || log "iwlmvm load FAILED"
 fi
 
-# Install to NVMe instead of booting (gtv.cfg MODE=install on the stick). install.sh never returns.
+# Install to NVMe instead of booting (gbos.cfg MODE=install on the stick). install.sh never returns.
 if [ "$MODE" = install ]; then
-  [ -f $G/install.sh ] || fail "MODE=install but gtv/install.sh is missing"
-  log "MODE=install: running gtv/install.sh"; . $G/install.sh
+  [ -f $G/install.sh ] || fail "MODE=install but gbos/install.sh is missing"
+  log "MODE=install: running gbos/install.sh"; . $G/install.sh
   fail "install.sh returned"
 fi
 
-# Android partitions. Preferred: gtv/super.img (liblp dynamic partitions, layout in
-# super.layout: "name start_sector num_sectors"). Fallback: separate gtv/<name>.img files.
+# Android partitions. Preferred: gbos/super.img (liblp dynamic partitions, layout in
+# super.layout: "name start_sector num_sectors"). Fallback: separate gbos/<name>.img files.
 mkdir -p /new /dev/block/by-name
 dmctl() { LD_LIBRARY_PATH=/system/lib64/bootstrap:/system/lib64 chroot /new /system/bin/bootstrap/linker64 /system/bin/dmctl "$@"; }
 target() { case $1 in system_a) echo /new;; *) echo /new/${1%_a};; esac; }
@@ -178,7 +178,7 @@ fi
 umount /new/sys; umount /new/proc; umount /new/dev
 mdev -s
 
-[ -f $G/hook.sh ] && { log "running gtv/hook.sh"; . $G/hook.sh; }
+[ -f $G/hook.sh ] && { log "running gbos/hook.sh"; . $G/hook.sh; }
 
 [ "$SHELL_AT" = pre_android ] && shell "SHELL_AT=pre_android (Android root at /new)"
 
@@ -186,7 +186,7 @@ mdev -s
 # ext4 is made without the encrypt feature, so vold behaves as it did on tmpfs (no fscrypt).
 DATA=; META=
 if [ $FROM = nvme ]; then
-  DATA=$(findfs LABEL=GTV_DATA 2>/dev/null); META=$(findfs LABEL=GTV_META 2>/dev/null)
+  DATA=$(findfs LABEL=GBOS_DATA 2>/dev/null); META=$(findfs LABEL=GBOS_META 2>/dev/null)
 fi
 e2fsck_p() { [ -x $G/installer/bin/e2fsck ] && $G/installer/lib/ld-musl-x86_64.so.1 --library-path $G/installer/lib $G/installer/bin/e2fsck -p "$1" >> $L/fsck.txt 2>&1; log "e2fsck -p $1 rc=$?"; }
 if [ -n "$DATA" ] && [ -n "$META" ]; then

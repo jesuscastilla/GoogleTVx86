@@ -3,11 +3,11 @@
 # over every APEX copy that is byte-identical to the Conscrypt one. Mounts go into init's (default) namespace.
 # The "apex" lines of patched/MANIFEST (tools/port_build.py) give the path inside an APEX, the sha256 of the original
 # and the patched file; a copy with any other hash is left alone and logged, so a new Google build shows up here.
-M=/postinstall/gtv/patched/MANIFEST
+M=/postinstall/gbos/patched/MANIFEST
 [ -f $M ] || { log -t gtv "apex_patch: $M missing"; exit 0; }
 while read -r kind rel want file rest; do
   [ "$kind" = apex ] || continue
-  P=/postinstall/gtv/$file
+  P=/postinstall/gbos/$file
   [ -f $P ] || { log -t gtv "apex_patch: $P missing"; continue; }
   for d in /apex/*; do
     case $d in *@*) continue;; esac

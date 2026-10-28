@@ -1,16 +1,16 @@
-# gtvx86 hardware detection: sourced by stage0_init.sh (once the gtv volume is mounted at /gtv) and by hook.sh.
+# gtvx86 hardware detection: sourced by stage0_init.sh (once the gtv volume is mounted at /gbos) and by hook.sh.
 # Needs: $G (gtv dir), log(), $L (boot log dir, optional). Pure busybox ash.
 #
 # What it does, in order (every step is non-fatal; a laptop just ends up with fewer drivers):
-#  1. gtv_modules_mount: bind the stick's full module tree (gtv/modules/lib/modules/<uname -r>, depmod'ed,
+#  1. gtv_modules_mount: bind the stick's full module tree (gbos/modules/lib/modules/<uname -r>, depmod'ed,
 #     ~1000 drivers) over /lib/modules, so modprobe can resolve any device's modalias.
 #  2. gtv_coldplug: the usual udev trick without udev: read every device's `modalias` from sysfs and
 #     `modprobe -a` them, repeated because a loaded driver (HDA controller, USB hub, ...) creates new devices.
 #     This finds the right Wi-Fi, Bluetooth, audio (HDA or SOF), touchpad/keyboard (I2C-HID, ISH, PS/2),
 #     laptop hotkey/backlight (dell/hp/thinkpad/ideapad/asus/...), card-reader and webcam drivers on any machine.
-#     MODOPTS="xe.enable_psr=0 ..." in gtv.cfg (the same module.param=value spelling as on a Linux kernel command line)
+#     MODOPTS="xe.enable_psr=0 ..." in gbos.cfg (the same module.param=value spelling as on a Linux kernel command line)
 #     loads those modules first with the given parameters (gtv_modopts), so a screen/driver quirk fix needs no kernel rebuild.
-#  3. firmware: the kernel's firmware loader looks in gtv/firmware (a copy of linux-firmware, trimmed).
+#  3. firmware: the kernel's firmware loader looks in gbos/firmware (a copy of linux-firmware, trimmed).
 #  4. gtv_hw_report: writes hwdetect.txt next to the other boot logs: what got a driver, what didn't,
 #     which firmware files were missing.
 GTV_FWPATH=/sys/module/firmware_class/parameters/path
@@ -38,16 +38,16 @@ gtv_modules_mount() {
     mkdir -p "/lib/modules/$KVER"
     if [ "$MTREE" = "$KVER" ]; then
       mount --bind "$MDIR" /lib/modules 2>/dev/null \
-        && log "hwdetect: module tree $KVER ($(find "/lib/modules/$KVER" -name '*.ko' | wc -l) modules) from gtv/modules" \
-        || log "hwdetect: bind mount of gtv/modules FAILED"
+        && log "hwdetect: module tree $KVER ($(find "/lib/modules/$KVER" -name '*.ko' | wc -l) modules) from gbos/modules" \
+        || log "hwdetect: bind mount of gbos/modules FAILED"
     else
       mount --bind "$MDIR/$MTREE" "/lib/modules/$KVER" 2>/dev/null \
         && log "hwdetect: module tree $MTREE ($(find "/lib/modules/$KVER" -name '*.ko' | wc -l) modules) mapped to /lib/modules/$KVER" \
-        || log "hwdetect: bind mount of gtv/modules FAILED"
+        || log "hwdetect: bind mount of gbos/modules FAILED"
     fi
     return 0
   fi
-  log "hwdetect: gtv/modules/lib/modules/$KVER missing, only the initramfs modules are available"
+  log "hwdetect: gbos/modules/lib/modules/$KVER missing, only the initramfs modules are available"
   return 1
 }
 
@@ -61,7 +61,7 @@ gtv_load_opmodes() {
   done
 }
 
-# MODOPTS="module.param=value ..." (gtv.cfg): modprobe each named module with its parameters before the coldplug loads it
+# MODOPTS="module.param=value ..." (gbos.cfg): modprobe each named module with its parameters before the coldplug loads it
 # without. Done with `modprobe module param=value` (not /etc/modprobe.d: /etc is read-only under Android's init).
 # A module already loaded by stage0 keeps its parameters; that is logged. Built-in (non-module) parameters cannot be set here.
 gtv_modopts() {
@@ -173,7 +173,7 @@ gtv_hw_report() {
   log "hwdetect: report written (hwdetect.txt)"
 }
 
-# XE_PARAMS in gtv.cfg = module parameters for the xe graphics driver (e.g. "enable_psr=0 enable_fbc=0"), loaded before the coldplug
+# XE_PARAMS in gbos.cfg = module parameters for the xe graphics driver (e.g. "enable_psr=0 enable_fbc=0"), loaded before the coldplug
 # so xe does not come up with its defaults. Unknown parameters are only warned about.
 gtv_xe_params() {
   [ -n "$XE_PARAMS" ] || return 0
@@ -183,7 +183,7 @@ gtv_xe_params() {
 
 # Whole thing; $1 = seconds to wait for devices (default 15).
 gtv_hwdetect() {
-  [ -f $G/gtv.cfg ] && [ "$HWDETECT" = 0 ] && { log "hwdetect: disabled (HWDETECT=0)"; return 0; }
+  [ -f $G/gbos.cfg ] && [ "$HWDETECT" = 0 ] && { log "hwdetect: disabled (HWDETECT=0)"; return 0; }
   [ -d $G/firmware ] && echo -n $G/firmware > $GTV_FWPATH
   gtv_modules_mount && gtv_modopts && {
     gtv_xe_params

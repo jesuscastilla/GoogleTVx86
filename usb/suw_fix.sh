@@ -1,7 +1,7 @@
 #!/system/bin/sh
 # Fix stuck Google SetupWizard & incompatible OTA updates on gtvx86
 
-LOG=/postinstall/gtv/logs/suw_fix.log
+LOG=/postinstall/gbos/logs/suw_fix.log
 mkdir -p "$(dirname "$LOG")"
 echo "--- suw_fix starting ---" > "$LOG"
 

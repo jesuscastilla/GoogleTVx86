@@ -8,7 +8,7 @@
 #  - does AICore hold INTERNET / is its uid blocked by connectivity or the PCC sandbox?
 #  - which AI system features, services and Phenotype flags are present?
 N=$1
-L=/postinstall/gtv/logs/boot-$N
+L=/postinstall/gbos/logs/boot-$N
 H=ondevicesafety-pa.googleapis.com
 
 run() {

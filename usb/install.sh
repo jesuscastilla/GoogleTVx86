@@ -1,11 +1,11 @@
-# gtvx86 installer/updater for the laptop's internal disk: NVMe, eMMC or SATA (M.2 SATA / 2.5"). Sourced by stage0 for menu choice 2 (or gtv.cfg
-# MODE=install), after the stick is mounted at /gtv ($G=/gtv/gtv, log dir $L, stick partition $DEV) and drivers loaded.
+# gtvx86 installer/updater for the laptop's internal disk: NVMe, eMMC or SATA (M.2 SATA / 2.5"). Sourced by stage0 for menu choice 2 (or gbos.cfg
+# MODE=install), after the stick is mounted at /gbos ($G=/gbos/gbos, log dir $L, stick partition $DEV) and drivers loaded.
 #
 # ERASES THE WHOLE TARGET DISK and lays it out as:
-#   p1 GTV_EFI   512 MiB FAT32, EFI system partition: EFI/BOOT/BOOTX64.EFI (this kernel + stage0)
-#   p2 GTVSYS      8 GiB FAT32: gtv/ as on the stick (super.img, hook.sh, firmware, ...)
-#   p3 GTV_META   64 MiB ext4: Android /metadata
-#   p4 GTV_DATA   rest   ext4: Android /data
+#   p1 GBOS_EFI   512 MiB FAT32, EFI system partition: EFI/BOOT/BOOTX64.EFI (this kernel + stage0)
+#   p2 GBOSSYS      8 GiB FAT32: gbos/ as on the stick (super.img, hook.sh, firmware, ...)
+#   p3 GBOS_META   64 MiB ext4: Android /metadata
+#   p4 GBOS_DATA   rest   ext4: Android /data
 # Nothing is written until the disk's serial number is typed (eMMC: the MMC serial, or its CID if that is empty or zero; SATA: the drive's serial). Every copied file is checked with
 # sha256 after being read back from the disk. Never returns: powers off or waits on failure.
 
@@ -15,7 +15,7 @@ TTY=/dev/tty1
 say() { echo "$*" > $TTY; echo "$*" >> $L/install.log; log "install: $*"; }
 halt_here() { say ""; say "$1"; say "Power off with the power button."; sync; while true; do sleep 3600; done; }
 # save_logs MOUNTED_GTV_DIR [BOOTS]: copy the installed system's last BOOTS (default 3) boot-N log dirs to
-# this boot's log dir on the stick (gtv/logs/boot-N/nvme-logs). A file FAT can't read in full (cluster chain
+# this boot's log dir on the stick (gbos/logs/boot-N/nvme-logs). A file FAT can't read in full (cluster chain
 # cut short by a power-off) is copied with dd conv=noerror,sync instead of failing; the tail is then NULs.
 save_logs() {
   mkdir -p $L/nvme-logs
@@ -28,27 +28,27 @@ save_logs() {
   done
   sync
 }
-die() { halt_here "INSTALL FAILED: $*  (log: gtv/logs/boot-$N/install.log on the stick)"; }
+die() { halt_here "INSTALL FAILED: $*  (log: gbos/logs/boot-$N/install.log on the stick)"; }
 ask() { printf '%s' "$1" > $TTY; read -r REPLY < $TTY; echo "$1$REPLY" >> $L/install.log; }
 # check SOURCE COPY: byte-for-byte compare (the page cache is dropped before verifying, so this re-reads the copy from the disk). Much
 # faster than hashing both files with busybox's software sha256 (that took minutes for the 5 GB system image).
 check() { cmp -s "$1" "$2" || die "verify failed: $2"; echo "ok $2" >> $L/install.log; }
 
 # Big items (system image, firmware, modules) are skipped on update when nothing about them changed since the last VERIFIED copy.
-# A "stamp" is a hash of an item's file names, sizes and modification times on the stick. It is saved on the SSD (gtv/.stamps/) only
+# A "stamp" is a hash of an item's file names, sizes and modification times on the stick. It is saved on the SSD (gbos/.stamps/) only
 # after the copy was verified, so the next update compares two short strings instead of reading ~5.5 GB twice and re-copying ~400 MB.
-# Replacing an item on the stick changes its file times, so a stale stamp cannot hide a real change. UPDATE_FULL=1 in gtv.cfg, or a
+# Replacing an item on the stick changes its file times, so a stale stamp cannot hide a real change. UPDATE_FULL=1 in gbos.cfg, or a
 # missing stamp, forces the full compare, copy and verify.
 STAMPED="super.img firmware modules"
 stamp_of() { _l=$(find "$G/$1" -type f -exec stat -c '%n %s %Y' {} + 2>/dev/null | sort); [ -n "$_l" ] || return 1; printf '%s\n' "$_l" | sha256sum | cut -d' ' -f1; }
-stamp_same() { [ -z "$UPDATE_FULL" ] && [ -f /mnt/nsys/gtv/.stamps/$1 ] && _s=$(stamp_of $1) && [ "$(cat /mnt/nsys/gtv/.stamps/$1)" = "$_s" ]; }
-stamp_save() { _s=$(stamp_of $1) && mkdir -p /mnt/nsys/gtv/.stamps && printf '%s\n' "$_s" > /mnt/nsys/gtv/.stamps/$1; }
+stamp_same() { [ -z "$UPDATE_FULL" ] && [ -f /mnt/nsys/gbos/.stamps/$1 ] && _s=$(stamp_of $1) && [ "$(cat /mnt/nsys/gbos/.stamps/$1)" = "$_s" ]; }
+stamp_save() { _s=$(stamp_of $1) && mkdir -p /mnt/nsys/gbos/.stamps && printf '%s\n' "$_s" > /mnt/nsys/gbos/.stamps/$1; }
 is_skipped() { case " $SKIP " in *" $1 "*) return 0;; esac; return 1; }
 
-# Write the installed system's gtv.cfg from the stick's: it boots normally.
+# Write the installed system's gbos.cfg from the stick's: it boots normally.
 write_installed_cfg() {
-  grep -v -e '^MODE=' -e '^ACTION=' $G/gtv.cfg > /mnt/nsys/gtv/gtv.cfg
-  echo 'MODE=boot' >> /mnt/nsys/gtv/gtv.cfg
+  grep -v -e '^MODE=' -e '^ACTION=' $G/gbos.cfg > /mnt/nsys/gbos/gbos.cfg
+  echo 'MODE=boot' >> /mnt/nsys/gbos/gbos.cfg
 }
 
 chvt 1 2>/dev/null
@@ -65,15 +65,15 @@ mkdir -p /mnt/stickefi && mount -t vfat -o ro $EFIPART /mnt/stickefi 2>/dev/null
 KERNEL=/mnt/stickefi/EFI/BOOT/BOOTX64.EFI
 FILES="super.img super.layout hook.sh aidiag.sh early_patch.sh hwdetect.sh apex_patch.sh crossystem bootdisk.img libkm_compat.so system_ext_manifest.xml soft_gk"
 DIRS="firmware patched audio installer kmod modules surface ksu overlay adb"
-for f in $FILES; do [ -f $G/$f ] || die "missing gtv/$f on the stick"; done
-for d in $DIRS; do [ -d $G/$d ] || die "missing gtv/$d/ on the stick"; done
+for f in $FILES; do [ -f $G/$f ] || die "missing gbos/$f on the stick"; done
+for d in $DIRS; do [ -d $G/$d ] || die "missing gbos/$d/ on the stick"; done
 [ -f $KERNEL ] || die "missing EFI/BOOT/BOOTX64.EFI on the stick's EFI partition"
-tool sfdisk --version > /dev/null 2>&1 || die "partitioning tools in gtv/installer/ don't run"
+tool sfdisk --version > /dev/null 2>&1 || die "partitioning tools in gbos/installer/ don't run"
 
-# ACTION=update in gtv.cfg: don't erase anything. Save the installed system's last 3 boots of logs
-# to this boot's log dir on the stick, then bring its gtv/ files and kernel up to the stick's.
-# GTV_DATA and GTV_META (apps, accounts, settings) are not touched.
-NSYS=$(findfs LABEL=GTVSYS 2>/dev/null); NEFI=$(findfs LABEL=GTV_EFI 2>/dev/null); NDATA=$(findfs LABEL=GTV_DATA 2>/dev/null)
+# ACTION=update in gbos.cfg: don't erase anything. Save the installed system's last 3 boots of logs
+# to this boot's log dir on the stick, then bring its gbos/ files and kernel up to the stick's.
+# GBOS_DATA and GBOS_META (apps, accounts, settings) are not touched.
+NSYS=$(findfs LABEL=GBOSSYS 2>/dev/null); NEFI=$(findfs LABEL=GBOS_EFI 2>/dev/null); NDATA=$(findfs LABEL=GBOS_DATA 2>/dev/null)
 if [ -z "$ACTION" ] && [ -n "$NSYS" ] && [ -n "$NEFI" ] && [ -n "$NDATA" ]; then
   # An install exists: never erase it just because the stick was left in. Ask.
   say "Found an existing gtvx86 install on the internal disk."
@@ -84,15 +84,15 @@ if [ -z "$ACTION" ] && [ -n "$NSYS" ] && [ -n "$NEFI" ] && [ -n "$NDATA" ]; then
   ask "choice> "
   case "$REPLY" in 1) ACTION=update;; 2) ACTION=install;; 3) ACTION=logs;; *) halt_here "Cancelled. Nothing was written.";; esac
 fi
-# ACTION=logs (menu choice 3, or ACTION=logs in gtv.cfg): read-only on the internal disk, takes seconds.
-# LOG_BOOTS in gtv.cfg = how many of the installed system's last boots to copy (default 3).
+# ACTION=logs (menu choice 3, or ACTION=logs in gbos.cfg): read-only on the internal disk, takes seconds.
+# LOG_BOOTS in gbos.cfg = how many of the installed system's last boots to copy (default 3).
 if [ "$ACTION" = logs ]; then
-  [ -n "$NSYS" ] || die "no gtv install on the internal disk (GTVSYS not found)"
+  [ -n "$NSYS" ] || die "no gtv install on the internal disk (GBOSSYS not found)"
   mkdir -p /mnt/nsys
-  mount -t vfat -o ro $NSYS /mnt/nsys || die "mount GTVSYS failed"
-  [ -d /mnt/nsys/gtv/logs ] || die "the installed system has no gtv/logs"
-  say "Saving the installed system's last ${LOG_BOOTS:-3} boots of logs to the stick (gtv/logs/boot-$N/nvme-logs) ..."
-  save_logs /mnt/nsys/gtv ${LOG_BOOTS:-3}
+  mount -t vfat -o ro $NSYS /mnt/nsys || die "mount GBOSSYS failed"
+  [ -d /mnt/nsys/gbos/logs ] || die "the installed system has no gbos/logs"
+  say "Saving the installed system's last ${LOG_BOOTS:-3} boots of logs to the stick (gbos/logs/boot-$N/nvme-logs) ..."
+  save_logs /mnt/nsys/gbos ${LOG_BOOTS:-3}
   umount /mnt/nsys; sync
   say ""
   say "Logs saved. Remove the USB stick and turn the laptop back on."
@@ -101,22 +101,22 @@ if [ "$ACTION" = logs ]; then
   poweroff -f
 fi
 if [ "${ACTION:-install}" = update ]; then
-  NSYS=$(findfs LABEL=GTVSYS 2>/dev/null); NEFI=$(findfs LABEL=GTV_EFI 2>/dev/null)
-  [ -n "$NSYS" ] && [ -n "$NEFI" ] || die "no gtv install on the internal disk (GTVSYS/GTV_EFI not found)"
+  NSYS=$(findfs LABEL=GBOSSYS 2>/dev/null); NEFI=$(findfs LABEL=GBOS_EFI 2>/dev/null)
+  [ -n "$NSYS" ] && [ -n "$NEFI" ] || die "no gtv install on the internal disk (GBOSSYS/GBOS_EFI not found)"
   mkdir -p /mnt/nsys /mnt/nefi
-  mount -t vfat -o flush $NSYS /mnt/nsys || die "mount GTVSYS failed"
-  mount -t vfat $NEFI /mnt/nefi || die "mount GTV_EFI failed"
-  say "Saving the installed system's logs to the stick (gtv/logs/boot-$N/nvme-logs) ..."
-  save_logs /mnt/nsys/gtv 3
+  mount -t vfat -o flush $NSYS /mnt/nsys || die "mount GBOSSYS failed"
+  mount -t vfat $NEFI /mnt/nefi || die "mount GBOS_EFI failed"
+  say "Saving the installed system's logs to the stick (gbos/logs/boot-$N/nvme-logs) ..."
+  save_logs /mnt/nsys/gbos 3
   say "Updating the installed system (data is not touched) ..."
   SKIP=""
   for f in $FILES; do
     case " $STAMPED " in *" $f "*) if stamp_same $f; then SKIP="$SKIP $f"; say "  $f unchanged, skipped"; continue; fi;; esac
-    cmp -s $G/$f /mnt/nsys/gtv/$f || { say "  $f"; cp $G/$f /mnt/nsys/gtv/$f || die "copy $f failed"; }
+    cmp -s $G/$f /mnt/nsys/gbos/$f || { say "  $f"; cp $G/$f /mnt/nsys/gbos/$f || die "copy $f failed"; }
   done
   for d in $DIRS; do
     case " $STAMPED " in *" $d "*) if stamp_same $d; then SKIP="$SKIP $d"; say "  $d/ unchanged, skipped"; continue; fi;; esac
-    say "  $d/"; rm -rf /mnt/nsys/gtv/$d; cp -r $G/$d /mnt/nsys/gtv/ || die "copy $d/ failed"
+    say "  $d/"; rm -rf /mnt/nsys/gbos/$d; cp -r $G/$d /mnt/nsys/gbos/ || die "copy $d/ failed"
   done
   cmp -s $KERNEL /mnt/nefi/EFI/BOOT/BOOTX64.EFI || { say "  kernel"; cp $KERNEL /mnt/nefi/EFI/BOOT/BOOTX64.EFI || die "copy kernel failed"; }
   # Settings such as DENSITY follow the stick; the installed copy always boots normally.
@@ -124,8 +124,8 @@ if [ "${ACTION:-install}" = update ]; then
   sync; echo 3 > /proc/sys/vm/drop_caches
   say "Verifying ..."
   check $KERNEL /mnt/nefi/EFI/BOOT/BOOTX64.EFI
-  for f in $FILES; do is_skipped $f || check $G/$f /mnt/nsys/gtv/$f; done
-  for d in $DIRS; do is_skipped $d && continue; (cd $G && find $d -type f) | while read f; do check $G/$f /mnt/nsys/gtv/$f; done || exit 1; done || die "verify failed"
+  for f in $FILES; do is_skipped $f || check $G/$f /mnt/nsys/gbos/$f; done
+  for d in $DIRS; do is_skipped $d && continue; (cd $G && find $d -type f) | while read f; do check $G/$f /mnt/nsys/gbos/$f; done || exit 1; done || die "verify failed"
   for i in $STAMPED; do stamp_save $i || say "  (could not save the update stamp for $i; the next update will do a full compare)"; done
   umount /mnt/nefi /mnt/nsys /mnt/stickefi; sync
   say ""
@@ -169,7 +169,7 @@ sata_disks() {
 }
 # SATA disks can be targets alongside NVMe/eMMC. In automated test (CONFIRM set), NVMe keeps priority if present.
 # On interactive boot, all internal disks are offered so the user can choose SATA even when NVMe is present.
-# INSTALL_DISK=sda in gtv.cfg picks a SATA disk explicitly.
+# INSTALL_DISK=sda in gbos.cfg picks a SATA disk explicitly.
 internal_disks() {
   _f=$(fast_disks)
   _s=$(sata_disks)
@@ -183,7 +183,7 @@ internal_disks() {
 for i in 1 2 3 4 5 6 7 8 9 10; do mdev -s; [ -n "$(internal_disks)" ] && break; sleep 1; done
 set -- $(internal_disks)
 [ $# -ge 1 ] || [ -n "$INSTALL_DISK" ] || die "no internal NVMe, eMMC or SATA disk found (block devices: $(ls /sys/block | tr '\n' ' '))"
-if [ -n "$INSTALL_DISK" ]; then   # gtv.cfg INSTALL_DISK=mmcblk0 chooses when there is more than one
+if [ -n "$INSTALL_DISK" ]; then   # gbos.cfg INSTALL_DISK=mmcblk0 chooses when there is more than one
   case " $(fast_disks) $(sata_disks) " in *" $INSTALL_DISK "*) set -- $INSTALL_DISK;; *) die "INSTALL_DISK=$INSTALL_DISK is not one of the internal disks ($(fast_disks) $(sata_disks))";; esac
 elif [ $# -gt 1 ] && [ -z "$CONFIRM" ]; then
   say "Multiple internal disks found:"
@@ -202,7 +202,7 @@ elif [ $# -gt 1 ] && [ -z "$CONFIRM" ]; then
     set -- $_sel
   fi
 fi
-[ $# -eq 1 ] || die "more than one internal disk ($*); set INSTALL_DISK=<name> in gtv.cfg on the stick to pick one"
+[ $# -eq 1 ] || die "more than one internal disk ($*); set INSTALL_DISK=<name> in gbos.cfg on the stick to pick one"
 T=$1; TD=/dev/$T
 [ "$T" != "$STICKDISK" ] || die "target $T is the stick"
 CTRL=/sys/block/$T/device
@@ -256,8 +256,8 @@ fi
 # Keep the old install's recent logs (best effort) before they're erased.
 if [ -n "$NSYS" ] && mkdir -p /mnt/oldsys && mount -t vfat -o ro $NSYS /mnt/oldsys 2>/dev/null; then
   mkdir -p $L/nvme-logs
-  for b in $(ls /mnt/oldsys/gtv/logs 2>/dev/null | sort -t- -k2 -n | tail -3); do cp -r /mnt/oldsys/gtv/logs/$b $L/nvme-logs/ 2>/dev/null; done
-  say "Saved the old install's logs to gtv/logs/boot-$N/nvme-logs on the stick."
+  for b in $(ls /mnt/oldsys/gbos/logs 2>/dev/null | sort -t- -k2 -n | tail -3); do cp -r /mnt/oldsys/gbos/logs/$b $L/nvme-logs/ 2>/dev/null; done
+  say "Saved the old install's logs to gbos/logs/boot-$N/nvme-logs on the stick."
   umount /mnt/oldsys
 fi
 
@@ -269,10 +269,10 @@ dd if=/dev/zero of=$TD bs=1M count=16 conv=fsync 2>/dev/null
 dd if=/dev/zero of=$TD bs=1M count=16 seek=$(( SIZE / 1048576 - 16 )) conv=fsync 2>/dev/null
 tool sfdisk --wipe always --wipe-partitions always $TD >> $L/install.log 2>&1 <<EOF || die "sfdisk failed"
 label: gpt
-size=512MiB, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name="GTV_EFI"
-size=8GiB, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7, name="GTVSYS"
-size=64MiB, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name="GTV_META"
-type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name="GTV_DATA"
+size=512MiB, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name="GBOS_EFI"
+size=8GiB, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7, name="GBOSSYS"
+size=64MiB, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name="GBOS_META"
+type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name="GBOS_DATA"
 EOF
 blockdev --rereadpt $TD 2>/dev/null; sleep 2; mdev -s
 case $T in *[0-9]) P=${TD}p;; *) P=$TD;; esac   # nvme0n1p1, mmcblk0p1, sda1
@@ -280,37 +280,37 @@ for i in 1 2 3 4; do [ -b $P$i ] || { sleep 2; mdev -s; }; [ -b $P$i ] || die "p
 tool sfdisk -l $TD >> $L/install.log 2>&1
 
 say "Formatting ..."
-tool mkfs.fat -F 32 -n GTV_EFI ${P}1 >> $L/install.log 2>&1 || die "mkfs GTV_EFI failed"
-tool mkfs.fat -F 32 -n GTVSYS ${P}2 >> $L/install.log 2>&1 || die "mkfs GTVSYS failed"
-# No 'encrypt' feature: vold then behaves as it does on tmpfs (no fscrypt). GTV_DATA gets 'verity' (fs-verity): without it Play Store
-# updates fail with INSTALL_FAILED_BAD_SIGNATURE ("Failed to enable fs-verity", issue 17). An install made before this: tune2fs -O verity on GTV_DATA.
+tool mkfs.fat -F 32 -n GBOS_EFI ${P}1 >> $L/install.log 2>&1 || die "mkfs GBOS_EFI failed"
+tool mkfs.fat -F 32 -n GBOSSYS ${P}2 >> $L/install.log 2>&1 || die "mkfs GBOSSYS failed"
+# No 'encrypt' feature: vold then behaves as it does on tmpfs (no fscrypt). GBOS_DATA gets 'verity' (fs-verity): without it Play Store
+# updates fail with INSTALL_FAILED_BAD_SIGNATURE ("Failed to enable fs-verity", issue 17). An install made before this: tune2fs -O verity on GBOS_DATA.
 # mke2fs discards the whole partition first (fast on real NVMe/eMMC). QEMU's emulated eMMC "erases" by really writing 0xFF over the range,
 # so a test run (gbos_install_confirm= on the command line, QEMU only) skips it; the 25 GB data partition would otherwise need 25 GB of host disk.
 NODISCARD=; [ -n "$CONFIRM" ] && NODISCARD="-E nodiscard"
-tool mke2fs -F -q -t ext4 $NODISCARD -L GTV_META ${P}3 >> $L/install.log 2>&1 || die "mkfs GTV_META failed"
-tool mke2fs -F -q -t ext4 $NODISCARD -L GTV_DATA -m 0 -O verity ${P}4 >> $L/install.log 2>&1 || die "mkfs GTV_DATA failed"
-tool e2fsck -fn ${P}3 >> $L/install.log 2>&1 || die "fsck GTV_META failed"
-tool e2fsck -fn ${P}4 >> $L/install.log 2>&1 || die "fsck GTV_DATA failed"
+tool mke2fs -F -q -t ext4 $NODISCARD -L GBOS_META ${P}3 >> $L/install.log 2>&1 || die "mkfs GBOS_META failed"
+tool mke2fs -F -q -t ext4 $NODISCARD -L GBOS_DATA -m 0 -O verity ${P}4 >> $L/install.log 2>&1 || die "mkfs GBOS_DATA failed"
+tool e2fsck -fn ${P}3 >> $L/install.log 2>&1 || die "fsck GBOS_META failed"
+tool e2fsck -fn ${P}4 >> $L/install.log 2>&1 || die "fsck GBOS_DATA failed"
 
 # Copy, then check every file against the source after dropping the page cache.
 mkdir -p /mnt/nefi /mnt/nsys
-mount -t vfat ${P}1 /mnt/nefi || die "mount GTV_EFI failed"
-mount -t vfat -o flush ${P}2 /mnt/nsys || die "mount GTVSYS failed"
-mkdir -p /mnt/nefi/EFI/BOOT /mnt/nsys/gtv/logs
+mount -t vfat ${P}1 /mnt/nefi || die "mount GBOS_EFI failed"
+mount -t vfat -o flush ${P}2 /mnt/nsys || die "mount GBOSSYS failed"
+mkdir -p /mnt/nefi/EFI/BOOT /mnt/nsys/gbos/logs
 say "Copying the kernel ..."
 cp $KERNEL /mnt/nefi/EFI/BOOT/BOOTX64.EFI || die "copy BOOTX64.EFI failed"
 say "Copying the system (super.img is $(( $(stat -c %s $G/super.img) / 1048576 )) MiB, this takes a few minutes) ..."
-for f in $FILES; do cp $G/$f /mnt/nsys/gtv/$f || die "copy $f failed"; done
-for d in $DIRS; do cp -r $G/$d /mnt/nsys/gtv/ || die "copy $d/ failed"; done
-cp /gtv/busybox /mnt/nsys/busybox 2>/dev/null
+for f in $FILES; do cp $G/$f /mnt/nsys/gbos/$f || die "copy $f failed"; done
+for d in $DIRS; do cp -r $G/$d /mnt/nsys/gbos/ || die "copy $d/ failed"; done
+cp /gbos/busybox /mnt/nsys/busybox 2>/dev/null
 # The installed system boots normally and can't re-run the installer.
 write_installed_cfg
 sync; echo 3 > /proc/sys/vm/drop_caches
 
 say "Verifying ..."
 check $KERNEL /mnt/nefi/EFI/BOOT/BOOTX64.EFI
-for f in $FILES; do check $G/$f /mnt/nsys/gtv/$f; done
-for d in $DIRS; do (cd $G && find $d -type f) | while read f; do check $G/$f /mnt/nsys/gtv/$f; done || exit 1; done || die "verify failed"
+for f in $FILES; do check $G/$f /mnt/nsys/gbos/$f; done
+for d in $DIRS; do (cd $G && find $d -type f) | while read f; do check $G/$f /mnt/nsys/gbos/$f; done || exit 1; done || die "verify failed"
 for i in $STAMPED; do stamp_save $i || true; done
 umount /mnt/nefi /mnt/nsys /mnt/stickefi; sync
 

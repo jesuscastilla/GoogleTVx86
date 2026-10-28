@@ -4,13 +4,13 @@
 # Supported modes:
 #   standard: ~6.3 GiB GPT image (live USB installer, MODE=ask)
 #     p1 EFI       256 MiB FAT32  EFI/BOOT/BOOTX64.EFI
-#     p2 GTV        6 GiB FAT32  /gtv: super.img, installer, patches
+#     p2 GTV        6 GiB FAT32  /gbos: super.img, installer, patches
 #
 #   looper: persistent GPT image matching install.sh layout (MODE=boot)
-#     p1 GTV_EFI  512 MiB FAT32  EFI/BOOT/BOOTX64.EFI
-#     p2 GTVSYS     8 GiB FAT32  /gtv: super.img, patches, MODE=boot
-#     p3 GTV_META  64 MiB ext4   Android /metadata
-#     p4 GTV_DATA   N GiB ext4   Android /data (sparse, expands up to N GiB)
+#     p1 GBOS_EFI  512 MiB FAT32  EFI/BOOT/BOOTX64.EFI
+#     p2 GBOSSYS     8 GiB FAT32  /gbos: super.img, patches, MODE=boot
+#     p3 GBOS_META  64 MiB ext4   Android /metadata
+#     p4 GBOS_DATA   N GiB ext4   Android /data (sparse, expands up to N GiB)
 #
 # Usage:
 #   sh tools/make_gtv86_image.sh [--type standard|looper] [--data-size N_GB] [OUT_DIR]
@@ -50,7 +50,7 @@ else
   NAME="gtvx86-$(date +%Y%m%d)"
 fi
 STAGE="$OUT/$NAME.stage"
-mkdir -p "$OUT"; rm -rf "$STAGE"; mkdir -p "$STAGE/efi/EFI/BOOT" "$STAGE/gtv/gtv"
+mkdir -p "$OUT"; rm -rf "$STAGE"; mkdir -p "$STAGE/efi/EFI/BOOT" "$STAGE/gbos/gbos"
 
 # 1. System: super.img from the extracted partitions. Logical names keep the _a slot suffix
 #    (the prebuilt kernel's cmdline sets androidboot.slot_suffix=_a; the TV build is not A/B,
@@ -59,15 +59,15 @@ for n in system_a vendor_a product_a system_ext_a system_dlkm_a; do
   [ -f "$P/$n.img" ] || { echo "missing $P/$n.img"; exit 1; }
 done
 echo "== super.img"
-python3 "$U/make_super.py" "$STAGE/gtv/gtv/super.img" "$STAGE/gtv/gtv/super.layout" \
+python3 "$U/make_super.py" "$STAGE/gbos/gbos/super.img" "$STAGE/gbos/gbos/super.layout" \
   system_a="$P/system_a.img" vendor_a="$P/vendor_a.img" product_a="$P/product_a.img" \
   system_ext_a="$P/system_ext_a.img" system_dlkm_a="$P/system_dlkm_a.img"
 
 # 2. Everything else stage0/hook/install expect on the stick
 echo "== assembling files ($BUILD_TYPE mode)"
 cp "$U/out/BOOTX64.EFI" "$STAGE/efi/EFI/BOOT/BOOTX64.EFI"
-G="$STAGE/gtv/gtv"
-for f in hook.sh aidiag.sh early_patch.sh hwdetect.sh install.sh apex_patch.sh gtv.cfg crossystem bootdisk.img libkm_compat.so system_ext_manifest.xml soft_gk; do
+G="$STAGE/gbos/gbos"
+for f in hook.sh aidiag.sh early_patch.sh hwdetect.sh install.sh apex_patch.sh gbos.cfg crossystem bootdisk.img libkm_compat.so system_ext_manifest.xml soft_gk; do
   cp "$U/$f" "$G/$f"
 done
 for d in firmware patched audio installer kmod modules surface ksu overlay adb; do cp -R "$U/$d" "$G/$d"; done
@@ -76,32 +76,32 @@ mkdir -p "$G/logs"
 # Configure boot mode
 if [ "$BUILD_TYPE" = "looper" ]; then
   # looper mode sets MODE=boot so Android starts immediately with persistent storage
-  sed -i.bak -e 's/^MODE=.*/MODE=boot/' "$G/gtv.cfg" && rm -f "$G/gtv.cfg.bak"
-  grep -q '^MODE=boot$' "$G/gtv.cfg" || { echo "failed to set MODE=boot in $G/gtv.cfg"; exit 1; }
+  sed -i.bak -e 's/^MODE=.*/MODE=boot/' "$G/gbos.cfg" && rm -f "$G/gbos.cfg.bak"
+  grep -q '^MODE=boot$' "$G/gbos.cfg" || { echo "failed to set MODE=boot in $G/gbos.cfg"; exit 1; }
 else
   # standard installer mode requires MODE=ask
-  grep -q '^MODE=ask$' "$G/gtv.cfg" || { echo "usb/gtv.cfg must have MODE=ask for the image"; exit 1; }
+  grep -q '^MODE=ask$' "$G/gbos.cfg" || { echo "usb/gbos.cfg must have MODE=ask for the image"; exit 1; }
 fi
 
-cp "$ROOT/kernel/out/busybox" "$STAGE/gtv/busybox"
-mkdir -p "$STAGE/gtv/EFI/BOOT" && cp "$U/out/BOOTX64.EFI" "$STAGE/gtv/EFI/BOOT/BOOTX64.EFI"
+cp "$ROOT/kernel/out/busybox" "$STAGE/gbos/busybox"
+mkdir -p "$STAGE/gbos/EFI/BOOT" && cp "$U/out/BOOTX64.EFI" "$STAGE/gbos/EFI/BOOT/BOOTX64.EFI"
 
 if [ "$BUILD_TYPE" = "looper" ]; then
-  cat > "$STAGE/gtv/README.txt" <<EOF
+  cat > "$STAGE/gbos/README.txt" <<EOF
 gtvx86: Persistent image (looper mode).
 Pre-configured with persistent ext4 /metadata and /data (${DATA_GB} GB sparse userdata partition).
 Boots directly into Android (MODE=boot).
-Settings: gtv/gtv.cfg. Logs: gtv/logs/boot-N/.
+Settings: gbos/gbos.cfg. Logs: gbos/logs/boot-N/.
 EOF
 else
-  cat > "$STAGE/gtv/README.txt" <<'EOF'
+  cat > "$STAGE/gbos/README.txt" <<'EOF'
 gtvx86: Googlebook OS on x86 laptops (Intel 6th gen+; boot-time hardware detection; tested: Dell Latitude 5300, i5-8365U).
 Boot this USB (F12 at the Dell logo) for the gtvx86 menu:
   1) live from USB   2) install or update on the internal SSD   3) boot the installed system
-Settings: gtv/gtv.cfg (MODE, DENSITY, RESOLUTION, HWDETECT ...). Logs: gtv/logs/boot-N/ (hwdetect.txt = what was detected).
+Settings: gbos/gbos.cfg (MODE, DENSITY, RESOLUTION, HWDETECT ...). Logs: gbos/logs/boot-N/ (hwdetect.txt = what was detected).
 EOF
 fi
-du -sh "$STAGE/gtv/gtv/super.img" "$STAGE/gtv"
+du -sh "$STAGE/gbos/gbos/super.img" "$STAGE/gbos"
 
 # 3. Assemble the GPT image (partitions created as files, then placed at their GPT offsets)
 echo "== image assembly in docker"
@@ -119,19 +119,19 @@ if [ "$BUILD_TYPE" = "looper" ]; then
 
   # Build FAT32 partitions
   truncate -s ${EFI_MB}M p1.fat
-  mkfs.fat -F 32 -n GTV_EFI p1.fat >/dev/null
+  mkfs.fat -F 32 -n GBOS_EFI p1.fat >/dev/null
   mcopy -s -i p1.fat $S/efi/EFI ::/
 
   truncate -s ${SYS_MB}M p2.fat
-  mkfs.fat -F 32 -n GTVSYS p2.fat >/dev/null
-  mcopy -s -i p2.fat $S/gtv/* ::/
+  mkfs.fat -F 32 -n GBOSSYS p2.fat >/dev/null
+  mcopy -s -i p2.fat $S/gbos/* ::/
 
   # Build ext4 partitions (-E nodiscard keeps sparse allocation)
   truncate -s ${META_MB}M p3.ext4
-  mke2fs -F -q -t ext4 -E nodiscard -L GTV_META p3.ext4
+  mke2fs -F -q -t ext4 -E nodiscard -L GBOS_META p3.ext4
 
   truncate -s ${DATA_MB}M p4.ext4
-  mke2fs -F -q -t ext4 -E nodiscard -m 0 -O verity -L GTV_DATA p4.ext4
+  mke2fs -F -q -t ext4 -E nodiscard -m 0 -O verity -L GBOS_DATA p4.ext4
 
   # Total size with GPT header and secondary backup table at end
   TOTAL_MB=$(( 1 + EFI_MB + SYS_MB + META_MB + DATA_MB + 1 ))
@@ -143,7 +143,7 @@ if [ "$BUILD_TYPE" = "looper" ]; then
   P3_SEC=$(( META_MB * 2048 ))
   P4_SEC=$(( DATA_MB * 2048 ))
 
-  printf "label: gpt\nstart=2048, size=$P1_SEC, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name=\"GTV_EFI\"\nsize=$P2_SEC, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7, name=\"GTVSYS\"\nsize=$P3_SEC, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name=\"GTV_META\"\nsize=$P4_SEC, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name=\"GTV_DATA\"\n" | sfdisk -q '"$NAME"'.img
+  printf "label: gpt\nstart=2048, size=$P1_SEC, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name=\"GBOS_EFI\"\nsize=$P2_SEC, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7, name=\"GBOSSYS\"\nsize=$P3_SEC, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name=\"GBOS_META\"\nsize=$P4_SEC, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name=\"GBOS_DATA\"\n" | sfdisk -q '"$NAME"'.img
 
   SEEK1=1
   SEEK2=$(( SEEK1 + EFI_MB ))
@@ -157,7 +157,7 @@ if [ "$BUILD_TYPE" = "looper" ]; then
 
   rm -f p1.fat p2.fat p3.ext4 p4.ext4
   sfdisk -l '"$NAME"'.img | tail -6
-  mdir -i '"$NAME"'.img@@$(( 1048576 * SEEK2 )) ::/gtv | head -25'
+  mdir -i '"$NAME"'.img@@$(( 1048576 * SEEK2 )) ::/gbos | head -25'
 else
   # Standard live/installer layout
   docker run --rm --platform linux/amd64 -v "$OUT":/o$Z alpine:latest sh -c '
@@ -167,14 +167,14 @@ else
   EFI_MB=256; GTV_MB=6144
   rm -f p1.fat p2.fat
   truncate -s ${EFI_MB}M p1.fat;  mkfs.fat -F 32 -n EFI  p1.fat >/dev/null; mcopy -s -i p1.fat $S/efi/EFI ::/
-  truncate -s ${GTV_MB}M p2.fat; mkfs.fat -F 32 -n GTV p2.fat >/dev/null; mcopy -s -i p2.fat $S/gtv/* ::/
+  truncate -s ${GTV_MB}M p2.fat; mkfs.fat -F 32 -n GTV p2.fat >/dev/null; mcopy -s -i p2.fat $S/gbos/* ::/
   rm -f '"$NAME"'.img; truncate -s $(( (EFI_MB + GTV_MB + 2) * 1048576 )) '"$NAME"'.img
   printf "label: gpt\nstart=2048, size=$((EFI_MB*2048)), type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name=\"gtvx86 EFI\"\nsize=$((GTV_MB*2048)), type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7, name=\"gtvx86\"\n" | sfdisk -q '"$NAME"'.img
   dd if=p1.fat of='"$NAME"'.img bs=1M seek=1 conv=notrunc,sparse status=none
   dd if=p2.fat of='"$NAME"'.img bs=1M seek=$((1 + EFI_MB)) conv=notrunc,sparse status=none
   rm -f p1.fat p2.fat
   sfdisk -l '"$NAME"'.img | tail -3
-  mdir -i '"$NAME"'.img@@$((1048576*(1+EFI_MB))) ::/gtv | head -25'
+  mdir -i '"$NAME"'.img@@$((1048576*(1+EFI_MB))) ::/gbos | head -25'
 fi
 
 rm -rf "$STAGE"

@@ -1,5 +1,5 @@
 # gtvx86 pre-Android hook (Google TV): sourced by stage0 just before switch_root
-# (helpers log/fail/shell and $G=/gtv/gtv available). Edit freely, no kernel rebuild needed.
+# (helpers log/fail/shell and $G=/gbos/gbos available). Edit freely, no kernel rebuild needed.
 
 # Library patches: same sha256-gated mechanism as gbos-x86. patched/MANIFEST is written by
 # tools/port_build.sh for the pinned TV build; without it nothing is bound (slower, not fatal).
@@ -31,10 +31,10 @@ gtv_bind_patches() {
   log "hook: PATCH-STATUS $gp_ok applied, $gp_bad not applied"
 }
 
-# Google's userspace needs AVX (see gbos-x86); REQUIRE_AVX=0 in gtv.cfg boots anyway.
+# Google's userspace needs AVX (see gbos-x86); REQUIRE_AVX=0 in gbos.cfg boots anyway.
 if [ "${REQUIRE_AVX:-1}" != 0 ] && ! grep -qw avx ${CPUINFO:-/proc/cpuinfo}; then
   log "CPU: $(grep -m1 'model name' ${CPUINFO:-/proc/cpuinfo})"
-  fail "this CPU has no AVX, so Android cannot run on it (REQUIRE_AVX=0 in gtv.cfg skips this check)."
+  fail "this CPU has no AVX, so Android cannot run on it (REQUIRE_AVX=0 in gbos.cfg skips this check)."
 fi
 
 # zram (module; the vendor fstab swaps zram0 at boot_completed)
@@ -47,8 +47,8 @@ if [ "$HWDETECT" != 0 ] && [ -f $G/hwdetect.sh ] && [ -d $G/modules/lib/modules 
   gtv_hwdetect 15
 fi
 
-# The stick (mounted at /gtv) must stay reachable after switch_root.
-mount --bind /gtv /new/postinstall && log "hook: /gtv bound to /postinstall" || log "hook: bind /gtv -> /postinstall FAILED"
+# The stick (mounted at /gbos) must stay reachable after switch_root.
+mount --bind /gbos /new/postinstall && log "hook: /gbos bound to /postinstall" || log "hook: bind /gbos -> /postinstall FAILED"
 
 # --- TV vendor init rc ----------------------------------------------------------
 # The prebuilt gbos kernel cmdline says androidboot.hardware=android-desktop; Android init imports
@@ -77,8 +77,8 @@ DROP='^ro.kernel.qemu=|^ro.surface_flinger.supports_background_blur=|^ro.surface
 # Own rc with log rotation (FAT truncation safety), sync loop, adb over TCP, KernelSU userspace.
 mkdir -p /tmp/sysinit && cp -a /new/system/etc/init/. /tmp/sysinit/
 rm -f /tmp/sysinit/gscd.rc   # needs Google's security chip; crash-loops without it
-cat > /tmp/sysinit/gtv.rc <<RC
-service gtv_logcat /system/bin/logcat -b all -v threadtime -r 1024 -n 99 -f /postinstall/gtv/logs/boot-$N/logcat.txt
+cat > /tmp/sysinit/gbos.rc <<RC
+service gtv_logcat /system/bin/logcat -b all -v threadtime -r 1024 -n 99 -f /postinstall/gbos/logs/boot-$N/logcat.txt
     user root
     group root log
     seclabel u:r:shell:s0
@@ -93,7 +93,7 @@ service gtv_sync /system/bin/sh -c "while true; do sleep 5; sync; done"
     disabled
 
 # Development: pre-authorize the host's adb key and expose adbd on TCP 5555 (Ethernet/Wi-Fi).
-service gtv_adb /system/bin/sh -c "mkdir -p /data/misc/adb && cp /postinstall/gtv/adb/adb_keys /data/misc/adb/adb_keys 2>/dev/null; chmod 0640 /data/misc/adb/adb_keys 2>/dev/null; setprop service.adb.tcp.port 5555; stop adbd; start adbd"
+service gtv_adb /system/bin/sh -c "mkdir -p /data/misc/adb && cp /postinstall/gbos/adb/adb_keys /data/misc/adb/adb_keys 2>/dev/null; chmod 0640 /data/misc/adb/adb_keys 2>/dev/null; setprop service.adb.tcp.port 5555; stop adbd; start adbd"
     user root
     group root shell
     seclabel u:r:shell:s0
@@ -101,7 +101,7 @@ service gtv_adb /system/bin/sh -c "mkdir -p /data/misc/adb && cp /postinstall/gt
     disabled
 
 # KernelSU userspace (kernel part is built in; the manager app needs the framework)
-service gtv_ksu /system/bin/sh /postinstall/gtv/ksu/install.sh $N ${KSU_MANAGER:-1}
+service gtv_ksu /system/bin/sh /postinstall/gbos/ksu/install.sh $N ${KSU_MANAGER:-1}
     user root
     group root
     seclabel u:r:shell:s0

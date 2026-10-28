@@ -1,36 +1,29 @@
 #!/bin/sh
-# check_new_build.sh: is there a newer Googlebook OS (lapis, x86) build than the one in lapis/BUILD?
-#
-#   1. asks dl.google.com whether the pinned recovery.zip is still served (size compared with the sha file's record);
-#   2. scrapes build ids from a third-party index (aluminium-os.com, same board page) and from cros.tech's version table;
-#      neither is Google, both can lag or change layout, so treat "nothing newer" as "nothing newer that they list";
-#   3. with an id as argument (a build you heard about), probes dl.google.com/.../lapis-user/<id>/recovery.zip directly.
-# Prints what it found and, for a newer build, the exact steps from porting.md. Downloads nothing but headers and two HTML pages.
-#   tools/check_new_build.sh [BUILD_ID]
-. "$(dirname "$0")/../lapis/BUILD"
-UA="gbos86-check/1"
-head_of() { curl -sIL -A "$UA" --max-time 20 "$1" 2>/dev/null; }
-echo "pinned: $BOARD $BUILD_ID ($VERSION)"
-H=$(head_of "$URL")
-case $(printf '%s' "$H" | head -1) in *200*) echo "  still served: $(printf '%s' "$H" | grep -i '^content-length\|^x-identity-content-length' | tr -d '\r' | tr '\n' ' ')";; *) echo "  NOT served any more (or no network): $(printf '%s' "$H" | head -1 | tr -d '\r')";; esac
-echo "listed elsewhere:"
-for src in "https://aluminium-os.com/googlebookos/googlebook-lapis/" "https://aluminium-os.com/googlebookos/"; do
-  curl -s -A "$UA" --max-time 25 "$src" 2>/dev/null | grep -oE '(lapis-user/[0-9]+|[0-9]{7,9}_CL[0-9A-Z]+\.[0-9]+\.[0-9]+\.R[0-9]+)' | sort -u | sed "s#^#  $src: #"
-done
-curl -s -A "$UA" --max-time 25 "https://cros.tech/googlebooks/" 2>/dev/null | tr '<>' '\n\n' | grep -E 'lapis|CL[0-9A-Z]+\.[0-9]+\.[0-9]+\.R[0-9]+' | head -4 | sed 's/^/  cros.tech: /'
-NEWER=
-if [ -n "$1" ]; then
-  U="https://dl.google.com/device/recovery/lapis-user/$1/recovery.zip"
-  case $(head_of "$U" | head -1) in *200*) echo "build $1 EXISTS at $U"; [ "$1" != "$BUILD_ID" ] && NEWER=$1;; *) echo "build $1: not served";; esac
-fi
-IDS=$(curl -s -A "$UA" --max-time 25 "https://aluminium-os.com/googlebookos/googlebook-lapis/" 2>/dev/null | grep -oE 'lapis-user/[0-9]+' | sed 's#.*/##' | sort -u)
-for i in $IDS; do [ "$i" -gt "$BUILD_ID" ] 2>/dev/null && NEWER="$NEWER $i"; done
-if [ -n "$NEWER" ]; then
-  echo; echo "NEWER build(s): $NEWER"
-  echo "  1. edit lapis/BUILD (BUILD_ID, VERSION, URL) and ./build.sh  -> new lapis/parts"
-  echo "  2. tools/port_build.sh --isa            (dry run: patches, anchors, instruction scan)"
-  echo "  3. tools/port_build.sh --write --product; sh tools/test_port_scripts.sh"
-  echo "  see porting.md"
-else
-  echo; echo "no build newer than $BUILD_ID found"
-fi
+# check_new_build.sh [API]: is there a newer Google TV x86_64 SDK system image than the one in
+# googletv/BUILD? Reads dl.google.com's sys-img2-3.xml (google-tv), prints every revision of the
+# pinned package path and probes the pinned zip. Downloads only headers and one XML file.
+# To move to a newer revision: edit googletv/BUILD (REV, URL, SIZE, SHA1) and re-run
+# tools/fetch_googletv.py; then re-do the port with tools/port_build.sh (see porting.md).
+B="$(cd "$(dirname "$0")/.." && pwd)"
+. "$B/googletv/BUILD"
+API=${1:-$API}
+PKG="system-images;android-$API;$TAG;$ABI"
+XML=https://dl.google.com/android/repository/sys-img/google-tv/sys-img2-3.xml
+echo "pinned: $PKG rev $REV  ($URL)"
+H=$(curl -sIL --max-time 20 "$URL" | head -1)
+case "$H" in *200*) echo "  pinned zip still served";; *) echo "  pinned zip NOT served (or no network): $H";; esac
+python3 - "$XML" "$PKG" "$REV" <<'PY'
+import re, sys, urllib.request
+xml, pkg, rev = sys.argv[1], sys.argv[2], int(sys.argv[3])
+data = urllib.request.urlopen(xml, timeout=60).read().decode('utf-8', 'replace')
+blocks = re.findall(r'<remotePackage path="' + re.escape(pkg) + r'">.*?</remotePackage>', data, re.S)
+if not blocks:
+    print('  package not found in the repository XML'); sys.exit(1)
+for b in blocks:
+    m = re.search(r'<major>(\d+)</major>', b)
+    u = re.search(r'<url>([^<]+)</url>', b)
+    sz = re.search(r'<size>(\d+)</size>', b)
+    r = int(m.group(1)) if m else -1
+    tag = '  <-- pinned' if r == rev else ('  <-- NEWER' if r > rev else '')
+    print('  rev %d  %s  %s bytes%s' % (r, u.group(1) if u else '?', sz.group(1) if sz else '?', tag))
+PY
