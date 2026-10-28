@@ -1,0 +1,183 @@
+#!/bin/sh
+# make_gtvx86_image.sh: build a flashable gtvx86 USB image.
+#
+# Supported modes:
+#   standard: ~6.3 GiB GPT image (live USB installer, MODE=ask)
+#     p1 EFI       256 MiB FAT32  EFI/BOOT/BOOTX64.EFI
+#     p2 GTV        6 GiB FAT32  /GTV: super.img, installer, patches
+#
+#   looper: persistent GPT image matching install.sh layout (MODE=boot)
+#     p1 GTV_EFI  512 MiB FAT32  EFI/BOOT/BOOTX64.EFI
+#     p2 GTVSYS     8 GiB FAT32  /GTV: super.img, patches, MODE=boot
+#     p3 GTV_META  64 MiB ext4   Android /metadata
+#     p4 GTV_DATA   N GiB ext4   Android /data (sparse, expands up to N GiB)
+#
+# Usage:
+#   sh tools/make_gtvx86_image.sh [--type standard|looper] [--data-size N_GB] [OUT_DIR]
+set -e
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+OUT="$ROOT/dist"
+BUILD_TYPE="standard"
+DATA_GB=64
+
+# Argument parsing
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --type=*) BUILD_TYPE="${1#*=}";;
+    --type) shift; BUILD_TYPE="$1";;
+    --data-size=*) DATA_GB="${1#*=}";;
+    --data-size) shift; DATA_GB="$1";;
+    standard|looper|loopback)
+      case "$1" in loopback) BUILD_TYPE="looper";; *) BUILD_TYPE="$1";; esac
+      ;;
+    *)
+      if [ -d "$1" ] || [ ! -e "$1" ]; then OUT="$1"; fi
+      ;;
+  esac
+  shift
+done
+
+case "$BUILD_TYPE" in
+  looper|loopback) BUILD_TYPE="looper";;
+  *) BUILD_TYPE="standard";;
+esac
+
+U=$ROOT/usb
+P=$ROOT/lapis/parts
+if [ "$BUILD_TYPE" = "looper" ]; then
+  NAME="gtvx86-looper-$(date +%Y%m%d)"
+else
+  NAME="gtvx86-$(date +%Y%m%d)"
+fi
+STAGE="$OUT/$NAME.stage"
+mkdir -p "$OUT"; rm -rf "$STAGE"; mkdir -p "$STAGE/efi/EFI/BOOT" "$STAGE/GTV/GTV"
+
+# 1. System: super.img from Google's partitions
+for n in system_a vendor_a product_a system_ext_a system_dlkm_a vendor_dlkm_a; do
+  [ -f "$P/$n.img" ] || { echo "missing $P/$n.img"; exit 1; }
+done
+echo "== super.img"
+python3 "$U/make_super.py" "$STAGE/GTV/GTV/super.img" "$STAGE/GTV/GTV/super.layout" \
+  system_a="$P/system_a.img" vendor_a="$P/vendor_a.img" product_a="$P/product_a.img" \
+  system_ext_a="$P/system_ext_a.img" system_dlkm_a="$P/system_dlkm_a.img" vendor_dlkm_a="$P/vendor_dlkm_a.img"
+
+# 2. Everything else stage0/hook/install expect on the stick
+echo "== assembling files ($BUILD_TYPE mode)"
+cp "$U/out/BOOTX64.EFI" "$STAGE/efi/EFI/BOOT/BOOTX64.EFI"
+G="$STAGE/GTV/GTV"
+for f in hook.sh aidiag.sh early_patch.sh hwdetect.sh install.sh apex_patch.sh GTV.cfg crossystem bootdisk.img libkm_compat.so system_ext_manifest.xml soft_gk; do
+  cp "$U/$f" "$G/$f"
+done
+for d in firmware patched audio installer kmod modules surface ksu; do cp -R "$U/$d" "$G/$d"; done
+mkdir -p "$G/logs"
+
+# Configure boot mode
+if [ "$BUILD_TYPE" = "looper" ]; then
+  # looper mode sets MODE=boot so Android starts immediately with persistent storage
+  sed -i.bak -e 's/^MODE=.*/MODE=boot/' "$G/GTV.cfg" && rm -f "$G/GTV.cfg.bak"
+  grep -q '^MODE=boot$' "$G/GTV.cfg" || { echo "failed to set MODE=boot in $G/GTV.cfg"; exit 1; }
+else
+  # standard installer mode requires MODE=ask
+  grep -q '^MODE=ask$' "$G/GTV.cfg" || { echo "usb/GTV.cfg must have MODE=ask for the image"; exit 1; }
+fi
+
+cp "$ROOT/kernel/out/busybox" "$STAGE/GTV/busybox"
+mkdir -p "$STAGE/GTV/EFI/BOOT" && cp "$U/out/BOOTX64.EFI" "$STAGE/GTV/EFI/BOOT/BOOTX64.EFI"
+
+if [ "$BUILD_TYPE" = "looper" ]; then
+  cat > "$STAGE/GTV/README.txt" <<EOF
+gtvx86: Persistent image (looper mode).
+Pre-configured with persistent ext4 /metadata and /data (${DATA_GB} GB sparse userdata partition).
+Boots directly into Android (MODE=boot).
+Settings: GTV/GTV.cfg. Logs: GTV/logs/boot-N/.
+EOF
+else
+  cat > "$STAGE/GTV/README.txt" <<'EOF'
+gtvx86: Googlebook OS on x86 laptops (Intel 6th gen+; boot-time hardware detection; tested: Dell Latitude 5300, i5-8365U).
+Boot this USB (F12 at the Dell logo) for the gtvx86 menu:
+  1) live from USB   2) install or update on the internal SSD   3) boot the installed system
+Settings: GTV/GTV.cfg (MODE, DENSITY, RESOLUTION, HWDETECT ...). Logs: GTV/logs/boot-N/ (hwdetect.txt = what was detected).
+EOF
+fi
+du -sh "$STAGE/GTV/GTV/super.img" "$STAGE/GTV"
+
+# 3. Assemble the GPT image (partitions created as files, then placed at their GPT offsets)
+echo "== image assembly in docker"
+IMG="$OUT/$NAME.img"
+Z=; if [ "$(getenforce 2>/dev/null)" = Enforcing ]; then case $OUT in "$ROOT"/*) Z=:z;; esac; fi
+
+if [ "$BUILD_TYPE" = "looper" ]; then
+  # Looper layout: matching install.sh
+  docker run --rm --platform linux/amd64 -v "$OUT":/o$Z alpine:latest sh -c '
+  set -e
+  apk add -q mtools dosfstools sfdisk coreutils e2fsprogs >/dev/null
+  cd /o; S='"$NAME"'.stage
+  EFI_MB=512; SYS_MB=8192; META_MB=64; DATA_MB='"$(( DATA_GB * 1024 ))"'
+  rm -f p1.fat p2.fat p3.ext4 p4.ext4
+
+  # Build FAT32 partitions
+  truncate -s ${EFI_MB}M p1.fat
+  mkfs.fat -F 32 -n GTV_EFI p1.fat >/dev/null
+  mcopy -s -i p1.fat $S/efi/EFI ::/
+
+  truncate -s ${SYS_MB}M p2.fat
+  mkfs.fat -F 32 -n GTVSYS p2.fat >/dev/null
+  mcopy -s -i p2.fat $S/GTV/* ::/
+
+  # Build ext4 partitions (-E nodiscard keeps sparse allocation)
+  truncate -s ${META_MB}M p3.ext4
+  mke2fs -F -q -t ext4 -E nodiscard -L GTV_META p3.ext4
+
+  truncate -s ${DATA_MB}M p4.ext4
+  mke2fs -F -q -t ext4 -E nodiscard -m 0 -O verity -L GTV_DATA p4.ext4
+
+  # Total size with GPT header and secondary backup table at end
+  TOTAL_MB=$(( 1 + EFI_MB + SYS_MB + META_MB + DATA_MB + 1 ))
+  rm -f '"$NAME"'.img
+  truncate -s ${TOTAL_MB}M '"$NAME"'.img
+
+  P1_SEC=$(( EFI_MB * 2048 ))
+  P2_SEC=$(( SYS_MB * 2048 ))
+  P3_SEC=$(( META_MB * 2048 ))
+  P4_SEC=$(( DATA_MB * 2048 ))
+
+  printf "label: gpt\nstart=2048, size=$P1_SEC, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name=\"GTV_EFI\"\nsize=$P2_SEC, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7, name=\"GTVSYS\"\nsize=$P3_SEC, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name=\"GTV_META\"\nsize=$P4_SEC, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name=\"GTV_DATA\"\n" | sfdisk -q '"$NAME"'.img
+
+  SEEK1=1
+  SEEK2=$(( SEEK1 + EFI_MB ))
+  SEEK3=$(( SEEK2 + SYS_MB ))
+  SEEK4=$(( SEEK3 + META_MB ))
+
+  dd if=p1.fat of='"$NAME"'.img bs=1M seek=$SEEK1 conv=notrunc,sparse status=none
+  dd if=p2.fat of='"$NAME"'.img bs=1M seek=$SEEK2 conv=notrunc,sparse status=none
+  dd if=p3.ext4 of='"$NAME"'.img bs=1M seek=$SEEK3 conv=notrunc,sparse status=none
+  dd if=p4.ext4 of='"$NAME"'.img bs=1M seek=$SEEK4 conv=notrunc,sparse status=none
+
+  rm -f p1.fat p2.fat p3.ext4 p4.ext4
+  sfdisk -l '"$NAME"'.img | tail -6
+  mdir -i '"$NAME"'.img@@$(( 1048576 * SEEK2 )) ::/GTV | head -25'
+else
+  # Standard live/installer layout
+  docker run --rm --platform linux/amd64 -v "$OUT":/o$Z alpine:latest sh -c '
+  set -e
+  apk add -q mtools dosfstools sfdisk coreutils >/dev/null
+  cd /o; S='"$NAME"'.stage
+  EFI_MB=256; GTV_MB=6144
+  rm -f p1.fat p2.fat
+  truncate -s ${EFI_MB}M p1.fat;  mkfs.fat -F 32 -n EFI  p1.fat >/dev/null; mcopy -s -i p1.fat $S/efi/EFI ::/
+  truncate -s ${GTV_MB}M p2.fat; mkfs.fat -F 32 -n GTV p2.fat >/dev/null; mcopy -s -i p2.fat $S/GTV/* ::/
+  rm -f '"$NAME"'.img; truncate -s $(( (EFI_MB + GTV_MB + 2) * 1048576 )) '"$NAME"'.img
+  printf "label: gpt\nstart=2048, size=$((EFI_MB*2048)), type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name=\"gtvx86 EFI\"\nsize=$((GTV_MB*2048)), type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7, name=\"gtvx86\"\n" | sfdisk -q '"$NAME"'.img
+  dd if=p1.fat of='"$NAME"'.img bs=1M seek=1 conv=notrunc,sparse status=none
+  dd if=p2.fat of='"$NAME"'.img bs=1M seek=$((1 + EFI_MB)) conv=notrunc,sparse status=none
+  rm -f p1.fat p2.fat
+  sfdisk -l '"$NAME"'.img | tail -3
+  mdir -i '"$NAME"'.img@@$((1048576*(1+EFI_MB))) ::/GTV | head -25'
+fi
+
+rm -rf "$STAGE"
+(cd "$OUT" && shasum -a 256 "$NAME.img" > "$NAME.img.sha256" && cat "$NAME.img.sha256")
+echo "Logical size:  $(ls -lh "$IMG" | awk '{print $5}')"
+echo "Physical size: $(du -sh "$IMG" | awk '{print $1}') (sparse image)"
+ls -la "$IMG"
+echo "Write $IMG to target drive with balenaEtcher, Rufus, or: sudo dd if=$IMG of=/dev/rdiskN bs=4m"
