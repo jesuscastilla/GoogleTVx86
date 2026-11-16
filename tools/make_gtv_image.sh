@@ -138,7 +138,7 @@ if [ "$BUILD_TYPE" = "looper" ]; then
   # Total size with GPT header and secondary backup table at end
   TOTAL_MB=$(( 1 + EFI_MB + SYS_MB + META_MB + DATA_MB + 1 ))
   rm -f '"$NAME"'.img
-  truncate -s ${TOTAL_MB}M '"$NAME"'.img
+  truncate -s ${TOTAL_MB}M '"$NAME"'.img || { sleep 3; truncate -s ${TOTAL_MB}M '"$NAME"'.img; }
 
   P1_SEC=$(( EFI_MB * 2048 ))
   P2_SEC=$(( SYS_MB * 2048 ))
@@ -170,7 +170,7 @@ else
   rm -f p1.fat p2.fat
   truncate -s ${EFI_MB}M p1.fat;  mkfs.fat -F 32 -n EFI  p1.fat >/dev/null; mcopy -s -i p1.fat $S/efi/EFI ::/
   truncate -s ${GTV_MB}M p2.fat; mkfs.fat -F 32 -n GBOS p2.fat >/dev/null; fatlabel p2.fat GBOS; mcopy -s -i p2.fat $S/gbos/* ::/
-  rm -f '"$NAME"'.img; truncate -s $(( (EFI_MB + GTV_MB + 2) * 1048576 )) '"$NAME"'.img
+  rm -f '"$NAME"'.img; truncate -s $(( (EFI_MB + GTV_MB + 2) * 1048576 )) '"$NAME"'.img || { sleep 3; truncate -s $(( (EFI_MB + GTV_MB + 2) * 1048576 )) '"$NAME"'.img; }
   printf "label: gpt\nstart=2048, size=$((EFI_MB*2048)), type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name=\"gtvx86 EFI\"\nsize=$((GTV_MB*2048)), type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7, name=\"gtvx86\"\n" | sfdisk -q '"$NAME"'.img
   dd if=p1.fat of='"$NAME"'.img bs=1M seek=1 conv=notrunc,sparse status=none
   dd if=p2.fat of='"$NAME"'.img bs=1M seek=$((1 + EFI_MB)) conv=notrunc,sparse status=none
