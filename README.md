@@ -51,6 +51,8 @@ F12 en el logo). Nada se escribe en el disco interno sin teclear su número de s
 | Equipo | GPU | Estado |
 |---|---|---|
 | Intel NUC8BEH (i3-8109U) | UHD 620 (i915) | objetivo first-light |
+| Desktop ASUS (i5-11600K) | iGPU UHD 750 (i915) — recomendado | objetivo first-light |
+| Desktop ASUS (i5-11600K) | GTX 970 (nouveau + NVK) — experimental | tras F2 |
 | Desktop AMD (RX 5700 XT) | amdgpu + RADV | siguiente |
 
 ## Nota legal

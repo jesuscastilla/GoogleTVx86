@@ -10,7 +10,7 @@ Leyenda: ✅ funciona · 🔧 en trabajo · ⏳ pendiente · ❌ no aplica/no fu
 | Gralloc allocator | `allocator-service.ranchu` (AIDL v2) | sustituir por `allocator-service.minigbm` (lapis/AOSP) | ⏳ F2 |
 | Gralloc mapper | `mapper.ranchu.so` (HIDL @5.0, instancia `ranchu`) | sustituir por `mapper.minigbm.so` + fragmento VINTF `@5.0/minigbm` | ⏳ F2 |
 | Composer | `composer3-service.ranchu` (AIDL v4) | sustituir por `drm_hwcomposer` composer3 (lapis/AOSP) | ⏳ F2 |
-| Vulkan | `vulkan.ranchu.so` | Intel ANV (lapis) / RADV (gbos `tools/radv-android`) / SwiftShader | ⏳ F2 |
+| Vulkan | `vulkan.ranchu.so` | Intel ANV (lapis) / RADV (gbos `tools/radv-android`) / **NVK (gbos `tools/nvk-android`, NVIDIA)** / SwiftShader | ⏳ F2 |
 | GLES | `ro.hardware.egl=emulation` (goldfish pipe) | ANGLE/SwiftShader o `libEGL_angle` (ver props del emulador) | ⏳ F2 |
 | Audio | `audio.service` AIDL + `audio.primary.default` (tinyalsa) + impl ranchu | `audio.primary.default` con props tinyalsa + HDA/SOF del kernel; política TV (primary + r_submix + bt) | ⏳ F3 |
 | Wi-Fi | `wifi-service` AIDL + wpa_supplicant + wificond (sistema) | genérico: kernel cfg80211 (iwlwifi/rtw88…) + mismo servicio; `wifi.interface=wlan0` | ⏳ F3 (v1: Ethernet) |

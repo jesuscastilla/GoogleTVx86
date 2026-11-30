@@ -48,6 +48,9 @@ g() { grep "$@" $W/all.txt || true; }
   g -E '^ath12k/WCN7850/'
   g -E '^ath10k/(QCA6174|QCA9377|QCA9984|QCA9887|QCA988X)/'
   g -E '^(rtw88|rtl_bt|rtl_nic|qca|brcm|cypress|cirrus|xe)/'
+  # NVIDIA via nouveau (desktop GPUs; e.g. GTX 970 GM204). gm204 shares most of its uCode with gm200
+  # via symlinks in linux-firmware; FAT has no symlinks, so ship both trees.
+  g -E '^nvidia/(gm200|gm204)/'
   g -E '^intel/ish/'
   # Realtek RT1320 SoundWire amplifier (Surface Laptop 7): MCU patch code requested at probe, no MODULE_FIRMWARE entry
   g -E '^realtek/rt1320/'

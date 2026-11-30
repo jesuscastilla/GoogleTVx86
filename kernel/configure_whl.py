@@ -79,6 +79,9 @@ _y('BT_HCIBTUSB_BCM', 'BT_HCIBTUSB_MTK', 'BT_HCIBTUSB_RTL', 'BT_HCIBTUSB_INTEL')
 _m('DRM_I915')
 _y('ACPI_VIDEO', 'BACKLIGHT_CLASS_DEVICE', 'DRM_I915_BACKLIGHT_HELPER')
 _m('DRM_XE')  # Arrow Lake and newer; optional
+# NVIDIA via nouveau (Kepler..Blackwell, e.g. the GTX 970 GM204): the desktop build runs on
+# NVIDIA GPUs too; Mesa NVK needs the nouveau kernel driver (firmware in usb/firmware/nvidia).
+_m('DRM_NOUVEAU')
 # Touchpad / keyboard / sensors / ISH
 _y('PINCTRL_INTEL', 'PINCTRL_SUNRISEPOINT', 'PINCTRL_ICELAKE', 'PINCTRL_TIGERLAKE', 'PINCTRL_ALDERLAKE',
    'PINCTRL_METEORLAKE', 'PINCTRL_JASPERLAKE', 'PINCTRL_ELKHARTLAKE', 'PINCTRL_LAKEFIELD', 'PINCTRL_GEMINILAKE',

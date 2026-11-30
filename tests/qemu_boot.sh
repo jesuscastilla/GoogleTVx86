@@ -3,7 +3,7 @@
 # the stick logs (gbos/logs/boot-N/) to tests/qemu-logs/ afterwards.
 # IMG defaults to the newest dist/gbosx86-*.img (standard, not looper). SECONDS default 240.
 set -e
-IMG=${1:-$(ls dist/gbosx86-*.img 2>/dev/null | grep -v looper | tail -1)}
+IMG=${1:-$(ls dist/gtvx86-*.img 2>/dev/null | grep -v looper | tail -1)}
 SECONDS=${2:-240}
 [ -f "$IMG" ] || { echo "no image: $IMG (run build.sh first)"; exit 1; }
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
